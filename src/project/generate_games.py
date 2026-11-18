@@ -1,0 +1,222 @@
+import argparse
+import json
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import datetime
+from importlib.metadata import version
+from pathlib import Path
+
+from textworld import GameOptions
+from textworld.challenges.tw_simple.simple import make as make_simple_game
+from textworld.generator import compile_game, make_game
+
+DATA_FOLDER = Path("data")
+SPLITS = ["train", "val", "test"]
+
+
+def make_options(seed, path):
+    options = GameOptions()
+    options.seeds = {"map": seed, "objects": seed, "quest": seed, "grammar": seed}
+    options.path = str(path)
+    return options
+
+
+def generate_simple_game(seed, path, test, goal, rewards):
+    """tw-simple: fixed house and quest skeleton, only the text settings can be chosen."""
+    options = make_options(seed, path)
+    settings = {"rewards": rewards, "goal": goal, "test": test}
+    game = make_simple_game(settings, options)
+    return compile_game(game, options)
+
+
+def generate_custom_game(seed, path, world_size, nb_objects, quest_length, quest_breadth):
+    """tw-make custom: random map and quest, sized by the given parameters."""
+    options = make_options(seed, path)
+    options.nb_rooms = world_size
+    options.nb_objects = nb_objects
+    options.quest_length = quest_length
+    options.quest_breadth = quest_breadth
+    game = make_game(options)
+    return compile_game(game, options)
+
+
+def generate_split(split, seeds, args):
+    """Generate one game per seed in data/<name>/<split>/, named <name>-<seed>."""
+    folder = DATA_FOLDER / args.name / split
+    paths = {seed: folder / f"{args.name}-{seed}" for seed in seeds}
+
+    expected = {path.name for path in paths.values()}
+    unexpected = [f.name for f in folder.glob("*.z8") if f.stem not in expected]
+    if unexpected:
+        raise SystemExit(
+            f"{folder} already contains {len(unexpected)} games that are not part of this split "
+            f"(e.g. {unexpected[0]}). Delete the folder or use another --name."
+        )
+
+    failed = []
+    with ProcessPoolExecutor() as pool:
+        futures = {}
+        for seed, path in paths.items():
+            if args.mode == "simple":
+                future = pool.submit(generate_simple_game, seed, path, split == "test", args.goal, args.rewards)
+            else:
+                future = pool.submit(generate_custom_game, seed, path, args.world_size, args.nb_objects,
+                                     args.quest_length, args.quest_breadth)
+            futures[future] = seed
+
+        for done, future in enumerate(as_completed(futures), 1):
+            seed = futures[future]
+            try:
+                print(f"[{split}] {done}/{len(futures)} seed={seed} -> {future.result()}", flush=True)
+            except Exception as error:
+                failed.append(seed)
+                print(f"[{split}] {done}/{len(futures)} seed={seed} FAILED: {error!r}", flush=True)
+
+    if failed:
+        print(f"[{split}] {len(failed)} games could not be generated, seeds: {sorted(failed)}", flush=True)
+    return sorted(failed)
+
+
+def describe(values):
+    """min / mean / max and the count of each value."""
+    return {
+        "min": min(values),
+        "mean": round(sum(values) / len(values), 2),
+        "max": max(values),
+        "counts": {str(value): count for value, count in sorted(Counter(values).items())},
+    }
+
+
+def read_game(json_file):
+    """What the summary needs from the .json that TextWorld writes next to each game."""
+    with open(json_file) as f:
+        game = json.load(f)
+
+    entity_types = [info["type"] for _, info in game["infos"]]
+
+    def names(keep):
+        return sorted({info["name"] for _, info in game["infos"] if keep(info["type"]) and info["name"]})
+
+    solution = tuple(game["metadata"].get("walkthrough") or [])
+    return {
+        "seed": game["metadata"].get("seeds", {}).get("map"),
+        "solution": solution,
+        "skeleton": tuple(command.split()[0] for command in solution),
+        "objective_words": len(game["objective"].split()),
+        "rooms": entity_types.count("r"),
+        "doors": entity_types.count("d"),
+        "objects": sum(1 for t in entity_types if t not in {"r", "d", "P", "I"}),
+        "room_names": names(lambda t: t == "r"),
+        "door_names": names(lambda t: t == "d"),
+        "object_names": names(lambda t: t not in {"r", "d", "P", "I"}),
+    }
+
+
+def count_names(games, key):
+    """name -> number of games of the split that contain it, most frequent first."""
+    return dict(Counter(name for game in games for name in game[key]).most_common())
+
+
+def summarize_split(games, train_games):
+    seeds = [game["seed"] for game in games if game["seed"] is not None]
+    summary = {
+        "games": len(games),
+        "seeds": [min(seeds), max(seeds)] if seeds else None,
+        "solution_length": describe([len(game["solution"]) for game in games]),
+        "distinct_solutions": len({game["solution"] for game in games}),
+        "distinct_skeletons": len({game["skeleton"] for game in games}),
+        "verbs": dict(Counter(verb for game in games for verb in game["skeleton"]).most_common()),
+        "objective_words": describe([game["objective_words"] for game in games]),
+        "rooms": describe([game["rooms"] for game in games]),
+        "doors": describe([game["doors"] for game in games]),
+        "objects": describe([game["objects"] for game in games]),
+    }
+    del summary["objective_words"]["counts"]
+
+    for key in ["room_names", "door_names", "object_names"]:
+        summary[key] = count_names(games, key)
+
+    if train_games is not None:
+        train_solutions = {game["solution"] for game in train_games}
+        train_skeletons = {game["skeleton"] for game in train_games}
+        summary["games_with_solution_seen_in_train"] = sum(game["solution"] in train_solutions for game in games)
+        summary["games_with_skeleton_seen_in_train"] = sum(game["skeleton"] in train_skeletons for game in games)
+        for key in ["room_names", "door_names", "object_names"]:
+            train_names = count_names(train_games, key)
+            summary[f"{key}_not_in_train"] = [name for name in summary[key] if name not in train_names]
+    return summary
+
+
+def write_summary(name, generation=None):
+    """Read every game of data/<name>/ and write data/<name>/summary.json."""
+    folder = DATA_FOLDER / name
+    summary_file = folder / "summary.json"
+
+    if generation is None and summary_file.exists():
+        generation = json.loads(summary_file.read_text()).get("generation")
+
+    games = {split: [read_game(f) for f in sorted((folder / split).glob("*.json"))] for split in SPLITS}
+    summary = {
+        "name": name,
+        "generation": generation,
+        "splits": {
+            split: summarize_split(games[split], None if split == "train" else games["train"])
+            for split in SPLITS if games[split]
+        },
+    }
+
+    summary_file.write_text(json.dumps(summary, indent=2) + "\n")
+    print(f"Summary written to {summary_file}")
+    return summary
+
+
+def parse_args():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--name", help="dataset name: games go to data/<name>/ (default: the mode)")
+    common.add_argument("--train", type=int, default=500, help="number of training games")
+    common.add_argument("--val", type=int, default=50, help="number of validation games")
+    common.add_argument("--test", type=int, default=100, help="number of test games")
+
+    parser = argparse.ArgumentParser(description="Generate the train / val / test games of a dataset.")
+    modes = parser.add_subparsers(dest="mode", required=True)
+
+    simple = modes.add_parser("simple", parents=[common], help="tw-simple games (level 1)")
+    simple.add_argument("--goal", default="detailed", choices=["detailed", "brief", "none"])
+    simple.add_argument("--rewards", default="dense", choices=["dense", "balanced", "sparse"])
+
+    custom = modes.add_parser("custom", parents=[common], help="tw-make custom games (level 2)")
+    custom.add_argument("--world-size", type=int, default=5, help="number of rooms")
+    custom.add_argument("--nb-objects", type=int, default=10, help="number of objects")
+    custom.add_argument("--quest-length", type=int, default=5, help="number of actions needed to win")
+    custom.add_argument("--quest-breadth", type=int, default=1, help="number of subquests (1 = linear quest)")
+
+    summary = modes.add_parser("summary", help="only rebuild data/<name>/summary.json from the existing games")
+    summary.add_argument("--name", required=True)
+
+    args = parser.parse_args()
+    args.name = args.name or args.mode
+    return args
+
+
+if __name__ == "__main__":
+    args = parse_args()
+
+    if args.mode == "summary":
+        write_summary(args.name)
+        raise SystemExit
+
+    val_start = args.train
+    test_start = args.train + args.val
+    seeds = {
+        "train": range(0, val_start),
+        "val": range(val_start, test_start),
+        "test": range(test_start, test_start + args.test),
+    }
+    failed = {split: generate_split(split, seeds[split], args) for split in SPLITS}
+
+    write_summary(args.name, generation={
+        "date": datetime.now().isoformat(timespec="seconds"),
+        "textworld_version": version("textworld"),
+        "parameters": vars(args),
+        "failed_seeds": failed,
+    })

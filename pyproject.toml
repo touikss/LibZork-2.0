@@ -1,0 +1,30 @@
+[project]
+name = "project"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Théodore Deguest", email = "theodore.deguest@epita.fr" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "accelerate>=1.15.0",
+    "datasets>=5.2.0",
+    "gym>=0.26.2",
+    "ipykernel>=7.4.0",
+    "pdft>=0.4.0",
+    "peft>=0.21.3",
+    "textworld[vis]>=1.7.0",
+    "torch>=2.15.0",
+    "torchaudio>=2.11.1",
+    "torchvision>=0.29.2",
+    "transformers>=5.23.0",
+    "trl>=1.18.0",
+]
+
+[project.scripts]
+project = "project:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
