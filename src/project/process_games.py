@@ -99,14 +99,45 @@ def format_trajectory(trajectory, max_turns=None):
     return examples
 
 
-def make_dataset(jsonl_file, max_turns=None, only_won=True, max_games=None):
-    """Training examples of the games of `jsonl_file`. `max_games`: only use the first N games."""
+def format_game(trajectory, tokenizer):
+    """One training example per game: the whole conversation, already tokenized, with the loss on every action."""
+    def tokenize(messages, add_generation_prompt=False):
+        return tokenizer.apply_chat_template(
+            messages, add_generation_prompt=add_generation_prompt, tokenize=True, return_dict=True
+        )["input_ids"]
+
+    history = build_history(trajectory)
+    input_ids = tokenize(history)
+    labels = [-100] * len(input_ids)
+
+    for i in range(2, len(history), 2):
+        prompt_ids = tokenize(history[:i], add_generation_prompt=True)
+        answer_ids = tokenize(history[:i + 1])
+        start, end = len(prompt_ids), len(answer_ids)
+        if input_ids[:start] != prompt_ids or input_ids[:end] != answer_ids:
+            raise ValueError(
+                f"{trajectory['game_id']}: the tokens of a partial history are not a prefix of the full game, "
+                "the per-game format cannot be used with this tokenizer / chat template."
+            )
+        labels[start:end] = input_ids[start:end]
+
+    return { "input_ids": input_ids, "labels": labels }
+
+
+def make_dataset(jsonl_file, max_turns=None, only_won=True, max_games=None, tokenizer=None):
+    """Examples of `jsonl_file`: one per step, or one per game with `tokenizer` (see `format_game`)."""
     trajectories = load_trajectories(jsonl_file)
     if only_won:
         trajectories = [trajectory for trajectory in trajectories if trajectory["won"]]
+    trajectories = trajectories[:max_games]
+
+    if tokenizer is not None:
+        if max_turns is not None:
+            raise ValueError("max_turns cannot be used with one example per game.")
+        return Dataset.from_list([format_game(trajectory, tokenizer) for trajectory in trajectories])
 
     examples = []
-    for trajectory in trajectories[:max_games]:
+    for trajectory in trajectories:
         examples.extend(format_trajectory(trajectory, max_turns))
     return Dataset.from_list(examples)
 

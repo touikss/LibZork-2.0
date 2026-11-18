@@ -4,6 +4,7 @@ from pathlib import Path
 
 from datasets import concatenate_datasets
 from peft import LoraConfig, TaskType
+from transformers import AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 
 from process_games import make_dataset
@@ -35,6 +36,9 @@ def parse_args():
     data = parser.add_argument_group("data")
     data.add_argument("--max-turns", type=int, default=None,
                       help="K: number of past turns kept in the prompt (default: all). Use the same value at evaluation")
+    data.add_argument("--examples", default="step", choices=["step", "game"],
+                      help="step: one example per move (prompt -> action). game: one example per game, with the loss "
+                           "on all its actions; same learning signal, each game is read once instead of once per move")
     data.add_argument("--train-games", type=int, default=None,
                       help="only use the first N training games of each dataset (default: all)")
 
@@ -58,6 +62,8 @@ def parse_args():
     args = parser.parse_args()
     if len(set(args.datasets)) != len(args.datasets):
         parser.error("the same dataset is listed twice")
+    if args.examples == "game" and args.max_turns is not None:
+        parser.error("--max-turns cannot be used with --examples game (the whole game is one sequence)")
     if args.run_name is None:
         if len(args.datasets) > 1:
             parser.error("--run-name is required when training on several datasets")
@@ -65,11 +71,12 @@ def parse_args():
     return args
 
 
-def load_examples(datasets, split, max_turns, max_games=None):
+def load_examples(datasets, split, max_turns, max_games=None, tokenizer=None):
     """Examples of `split` for every dataset, concatenated. The trainer shuffles them at each epoch."""
     parts = []
     for dataset in datasets:
-        part = make_dataset(DATA_FOLDER / dataset / f"{split}.jsonl", max_turns, max_games=max_games)
+        part = make_dataset(DATA_FOLDER / dataset / f"{split}.jsonl", max_turns, max_games=max_games,
+                            tokenizer=tokenizer)
         print(f"  {dataset} {split}: {len(part)} examples")
         parts.append(part)
     return concatenate_datasets(parts)
@@ -88,8 +95,9 @@ if __name__ == "__main__":
     if missing:
         raise SystemExit(f"Missing trajectories: {', '.join(missing)}. Run process_games.py on these datasets first.")
 
-    train_dataset = load_examples(args.datasets, "train", args.max_turns, args.train_games)
-    val_dataset = load_examples(args.datasets, "val", args.max_turns)
+    tokenizer = AutoTokenizer.from_pretrained(args.model) if args.examples == "game" else None
+    train_dataset = load_examples(args.datasets, "train", args.max_turns, args.train_games, tokenizer)
+    val_dataset = load_examples(args.datasets, "val", args.max_turns, tokenizer=tokenizer)
     print(f"{len(train_dataset)} training examples, {len(val_dataset)} validation examples")
 
     peft_config = LoraConfig(
