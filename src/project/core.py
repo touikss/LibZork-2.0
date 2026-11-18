@@ -92,7 +92,7 @@ def loop(env, policy, max_steps=50):
 
 def play(game_file, policy, max_steps=50):
     """Play the game stored in `game_file` with `policy` and return its trajectory."""
-    env = tw_gym.make(tw_gym.register_game(str(game_file), REQUEST_INFOS))
+    env = tw_gym.make(tw_gym.register_game(str(game_file), REQUEST_INFOS, max_episode_steps=max_steps))
     trajectory = loop(env, policy, max_steps)
     env.close()
     return { "game_id": Path(game_file).stem, **trajectory }
