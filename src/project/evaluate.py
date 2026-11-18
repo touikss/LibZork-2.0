@@ -2,7 +2,7 @@ import argparse
 import json
 from pathlib import Path
 
-from core import play
+from core import play_games
 from policies import ExpertPolicy, RandomPolicy, load_llm_policy
 
 DATA_FOLDER = Path("data")
@@ -24,14 +24,13 @@ def compute_metrics(trajectories):
     }
 
 
-def evaluate(game_files, policy, output_file=None, max_steps=50):
-    """Play every game with `policy`, save the trajectories (one per line) and return the metrics."""
-    trajectories = []
-    for i, game_file in enumerate(game_files, 1):
-        trajectory = play(game_file, policy, max_steps)
-        trajectories.append(trajectory)
+def evaluate(game_files, policy, output_file=None, max_steps=50, batch_size=1):
+    """Play every game with `policy`, save the trajectories in order and return the metrics."""
+    trajectories = [None] * len(game_files)
+    for done, (index, trajectory) in enumerate(play_games(game_files, policy, max_steps, batch_size), 1):
+        trajectories[index] = trajectory
         result = "won" if trajectory["won"] else "not won"
-        print(f"{i}/{len(game_files)} {trajectory['game_id']}: {result} in {trajectory['moves']} moves", flush=True)
+        print(f"{done}/{len(game_files)} {trajectory['game_id']}: {result} in {trajectory['moves']} moves", flush=True)
 
     if output_file is not None:
         Path(output_file).parent.mkdir(parents=True, exist_ok=True)
@@ -65,6 +64,8 @@ def parse_args():
     llm.add_argument("--model", default=None,
                      help=f"base model (default: the adapter's base model, or {DEFAULT_MODEL})")
     llm.add_argument("--adapter", default=None, help="folder of the LoRA adapter, e.g. checkpoints/final")
+    llm.add_argument("--batch-size", type=int, default=8,
+                     help="number of games played at the same time (lower it if the GPU runs out of memory)")
     llm.add_argument("--max-turns", type=int, default=None,
                      help="K: number of past turns kept in the prompt (default: all), same value as at training")
 
@@ -103,7 +104,8 @@ if __name__ == "__main__":
             args.model = adapter_base_model(args.adapter) if args.adapter else DEFAULT_MODEL
         policy = load_llm_policy(args.model, args.adapter, args.max_turns)
 
-    metrics = evaluate(game_files, policy, trajectories_file, args.max_steps)
+    batch_size = args.batch_size if args.policy in ("base", "finetuned") else 1
+    metrics = evaluate(game_files, policy, trajectories_file, args.max_steps, batch_size)
 
     metrics_file.write_text(json.dumps({"settings": vars(args), "metrics": metrics}, indent=2) + "\n")
     print(json.dumps(metrics, indent=2))

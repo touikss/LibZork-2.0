@@ -31,16 +31,22 @@ class LLMPolicy:
         self.max_new_tokens = max_new_tokens
         self.temperature = temperature
 
-    @torch.inference_mode()
     def __call__(self, history, infos=None):
+        return self.act_batch([history])[0]
+
+    @torch.inference_mode()
+    def act_batch(self, histories, infos=None):
+        """One action per history. The prompts are generated together, in a single batch."""
         self.model.eval()
 
-        messages = truncate_history(history, self.max_turns)
-        inputs = self.tokenizer.apply_chat_template(
-            messages,
-            add_generation_prompt=True,
-            return_tensors="pt",
-            return_dict=True,
+        prompts = [
+            self.tokenizer.apply_chat_template(
+                truncate_history(history, self.max_turns), add_generation_prompt=True, tokenize=False
+            )
+            for history in histories
+        ]
+        inputs = self.tokenizer(
+            prompts, return_tensors="pt", padding=True, padding_side="left", add_special_tokens=False
         ).to(self.model.device)
 
         sample = self.temperature > 0
@@ -52,11 +58,12 @@ class LLMPolicy:
             top_p=None,
             top_k=None,
             repetition_penalty=1.0,
+            pad_token_id=self.tokenizer.pad_token_id,
         )
 
         prompt_length = inputs["input_ids"].shape[1]
-        text = self.tokenizer.decode(generated[0, prompt_length:], skip_special_tokens=True)
-        return clean_action(text)
+        texts = self.tokenizer.batch_decode(generated[:, prompt_length:], skip_special_tokens=True)
+        return [clean_action(text) for text in texts]
 
 
 def load_llm_policy(model_name, adapter_path=None, max_turns=None):

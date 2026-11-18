@@ -47,55 +47,92 @@ def clean_feedback(text):
 
 
 def initial_history(objective, description, inventory):
-    """System prompt + first user message. Shared by `loop` and the dataset formatting."""
+    """System prompt + first user message. Shared by the game loop and the dataset formatting."""
     return [
         { "role": "system", "content": SYSTEM_PROMPT },
         { "role": "user", "content": f"Objective: {objective}\nDescription: {description}\nInventory: {inventory}" },
     ]
 
 
-def loop(env, policy, max_steps=50):
-    """Play one game and return the raw trajectory (one dict per step)."""
-    ob, infos = env.reset()
+class GameSession:
+    """One game being played: its environment, the history shown to the policy and the raw trajectory."""
 
-    history = initial_history(infos["objective"], infos["description"], infos["inventory"])
-    trajectory = { "objective": infos["objective"], "steps": [] }
+    def __init__(self, game_file, max_steps=50):
+        self.max_steps = max_steps
+        self.env = tw_gym.make(tw_gym.register_game(str(game_file), REQUEST_INFOS, max_episode_steps=max_steps))
+        ob, self.infos = self.env.reset()
 
-    for _ in range(max_steps):
+        self.history = initial_history(self.infos["objective"], self.infos["description"], self.infos["inventory"])
+        self.trajectory = { "game_id": Path(game_file).stem, "objective": self.infos["objective"], "steps": [] }
+        self.done = False
 
-        action = policy(history, infos)
-
+    def step(self, action):
+        """Play `action`: record the step, then update the history with the game's answer."""
         step = {
-            "description": infos["description"],
-            "inventory": infos["inventory"],
-            "feedback": infos["feedback"],
-            "admissible_commands": infos["admissible_commands"],
-            "policy_commands": infos["policy_commands"],
+            "description": self.infos["description"],
+            "inventory": self.infos["inventory"],
+            "feedback": self.infos["feedback"],
+            "admissible_commands": self.infos["admissible_commands"],
+            "policy_commands": self.infos["policy_commands"],
             "action": action,
         }
 
-        ob, score, done, infos = env.step(action)
+        ob, score, done, self.infos = self.env.step(action)
         step["score"] = score
-        trajectory["steps"].append(step)
+        self.trajectory["steps"].append(step)
 
-        history.append({ "role": "assistant", "content": action })
-        history.append({ "role": "user", "content": f"Feedback: {clean_feedback(infos['feedback'])}" })
+        self.history.append({ "role": "assistant", "content": action })
+        self.history.append({ "role": "user", "content": f"Feedback: {clean_feedback(self.infos['feedback'])}" })
 
-        if done:
-            break
+        self.done = done or len(self.trajectory["steps"]) >= self.max_steps
 
-    trajectory["final_feedback"] = infos["feedback"]
-    trajectory["won"] = infos["won"]
-    trajectory["lost"] = infos["lost"]
-    trajectory["moves"] = len(trajectory["steps"])
-    return trajectory
+    def close(self):
+        """Close the environment and return the trajectory of the game."""
+        self.env.close()
+        self.trajectory["final_feedback"] = self.infos["feedback"]
+        self.trajectory["won"] = self.infos["won"]
+        self.trajectory["lost"] = self.infos["lost"]
+        self.trajectory["moves"] = len(self.trajectory["steps"])
+        return self.trajectory
+
+
+def choose_actions(policy, sessions):
+    """Next action of every session. A policy with an `act_batch` method gets all the histories at once."""
+    histories = [session.history for session in sessions]
+    infos = [session.infos for session in sessions]
+    if hasattr(policy, "act_batch"):
+        return policy.act_batch(histories, infos)
+    return [policy(history, info) for history, info in zip(histories, infos)]
+
+
+def play_games(game_files, policy, max_steps=50, batch_size=1):
+    """Play the games `batch_size` at a time and yield (index, trajectory) as each one finishes."""
+    queue = iter(enumerate(game_files))
+    active = {}
+    try:
+        while True:
+            while len(active) < batch_size and (item := next(queue, None)) is not None:
+                index, game_file = item
+                active[index] = GameSession(game_file, max_steps)
+            if not active:
+                break
+
+            sessions = list(active.items())
+            actions = choose_actions(policy, [session for _, session in sessions])
+            for (index, session), action in zip(sessions, actions):
+                session.step(action)
+                if session.done:
+                    del active[index]
+                    yield index, session.close()
+    finally:
+        for session in active.values():
+            session.env.close()
+
 
 def play(game_file, policy, max_steps=50):
     """Play the game stored in `game_file` with `policy` and return its trajectory."""
-    env = tw_gym.make(tw_gym.register_game(str(game_file), REQUEST_INFOS, max_episode_steps=max_steps))
-    trajectory = loop(env, policy, max_steps)
-    env.close()
-    return { "game_id": Path(game_file).stem, **trajectory }
+    for _, trajectory in play_games([game_file], policy, max_steps):
+        return trajectory
 
 if __name__ == "__main__":
     from policies import ExpertPolicy

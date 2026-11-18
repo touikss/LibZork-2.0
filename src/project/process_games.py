@@ -73,7 +73,7 @@ def load_trajectories(jsonl_file):
 
 
 def build_history(trajectory):
-    """Rebuild the full message history of a game, exactly as `loop` showed it to the policy."""
+    """Rebuild the full message history of a game, exactly as the game loop showed it to the policy."""
     steps = trajectory["steps"]
     history = initial_history(trajectory["objective"], steps[0]["description"], steps[0]["inventory"])
 
