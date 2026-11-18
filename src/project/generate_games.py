@@ -39,6 +39,12 @@ def generate_custom_game(seed, path, world_size, nb_objects, quest_min_length, q
     options.chaining.max_depth = quest_max_length
     options.quest_breadth = quest_breadth
     game = make_game(options)
+    game.metadata["desc"] = "Custom game"
+    game.metadata["seeds"] = options.seeds
+    game.metadata["world_size"] = world_size
+    game.metadata["nb_objects"] = nb_objects
+    game.metadata["quest_length"] = [quest_min_length, quest_max_length]
+    game.metadata["quest_breadth"] = quest_breadth
     return compile_game(game, options)
 
 
@@ -158,9 +164,11 @@ def write_summary(name, generation=None):
         generation = json.loads(summary_file.read_text()).get("generation")
 
     games = {split: [read_game(f) for f in sorted((folder / split).glob("*.json"))] for split in SPLITS}
+    unwinnable = {split: sorted(f.stem for f in (folder / "unwinnable" / split).glob("*.z8")) for split in SPLITS}
     summary = {
         "name": name,
         "generation": generation,
+        "unwinnable_games": {split: ids for split, ids in unwinnable.items() if ids},
         "splits": {
             split: summarize_split(games[split], None if split == "train" else games["train"])
             for split in SPLITS if games[split]
