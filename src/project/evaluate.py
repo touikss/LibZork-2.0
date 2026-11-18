@@ -4,11 +4,11 @@ from pathlib import Path
 
 from core import play
 from policies import ExpertPolicy, RandomPolicy, load_llm_policy
-from train import model_name
 
-GAMES_FOLDER = Path("data/simple")
-RESULTS_FOLDER = Path("results/simple")
-ADAPTER_PATH = "checkpoints/final"
+DATA_FOLDER = Path("data")
+RESULTS_FOLDER = Path("results")
+DEFAULT_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
+
 
 def compute_metrics(trajectories):
     steps = [step for t in trajectories for step in t["steps"]]
@@ -22,11 +22,11 @@ def compute_metrics(trajectories):
     }
 
 
-def evaluate(game_files, policy, output_file=None):
+def evaluate(game_files, policy, output_file=None, max_steps=50):
     """Play every game with `policy`, save the trajectories (one per line) and return the metrics."""
     trajectories = []
     for i, game_file in enumerate(game_files, 1):
-        trajectory = play(game_file, policy)
+        trajectory = play(game_file, policy, max_steps)
         trajectories.append(trajectory)
         result = "won" if trajectory["won"] else "not won"
         print(f"{i}/{len(game_files)} {trajectory['game_id']}: {result} in {trajectory['moves']} moves", flush=True)
@@ -40,22 +40,64 @@ def evaluate(game_files, policy, output_file=None):
     return compute_metrics(trajectories)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("policy", choices=["random", "base", "finetuned", "expert"])
+def adapter_base_model(adapter_path):
+    """Name of the base model an adapter was trained on, read from its config."""
+    with open(Path(adapter_path) / "adapter_config.json") as f:
+        return json.load(f)["base_model_name_or_path"]
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Play the games of a dataset with a policy and compute the metrics.")
+    parser.add_argument("dataset", help="dataset name: games are read from data/<dataset>/<split>/")
+    parser.add_argument("policy", choices=["random", "expert", "base", "finetuned"],
+                        help="base = model without adapter, finetuned = model + LoRA adapter (needs --adapter)")
     parser.add_argument("--split", default="test", choices=["train", "val", "test"])
     parser.add_argument("--limit", type=int, default=None, help="only play the first N games")
+    parser.add_argument("--max-steps", type=int, default=50, help="maximum number of moves per game")
+    parser.add_argument("--run-name", default=None,
+                        help="name of the result files in results/<dataset>/ (default: the policy)")
+    parser.add_argument("--seed", type=int, default=0, help="seed of the random policy")
+
+    llm = parser.add_argument_group("LLM policies (base, finetuned)")
+    llm.add_argument("--model", default=None,
+                     help=f"base model (default: the adapter's base model, or {DEFAULT_MODEL})")
+    llm.add_argument("--adapter", default=None, help="folder of the LoRA adapter, e.g. checkpoints/final")
+    llm.add_argument("--max-turns", type=int, default=None,
+                     help="K: number of past turns kept in the prompt (default: all), same value as at training")
+
     args = parser.parse_args()
+    if args.policy == "finetuned" and args.adapter is None:
+        parser.error("the finetuned policy needs --adapter")
+    if args.policy != "finetuned" and args.adapter is not None:
+        parser.error("--adapter is only used by the finetuned policy")
+    return args
+
+
+if __name__ == "__main__":
+    args = parse_args()
+
+    games_folder = DATA_FOLDER / args.dataset / args.split
+    game_files = sorted(games_folder.glob("*.z8"))[:args.limit]
+    if not game_files:
+        raise SystemExit(f"No game found in {games_folder}.")
 
     if args.policy == "random":
-        policy = RandomPolicy()
+        policy = RandomPolicy(args.seed)
     elif args.policy == "expert":
         policy = ExpertPolicy()
-    elif args.policy == "base":
-        policy = load_llm_policy(model_name)
     else:
-        policy = load_llm_policy(model_name, ADAPTER_PATH)
+        if args.model is None:
+            args.model = adapter_base_model(args.adapter) if args.adapter else DEFAULT_MODEL
+        policy = load_llm_policy(args.model, args.adapter, args.max_turns)
 
-    game_files = sorted((GAMES_FOLDER / args.split).glob("*.z8"))[:args.limit]
-    metrics = evaluate(game_files, policy, RESULTS_FOLDER / f"{args.policy}_{args.split}.jsonl")
+    run = args.run_name or args.policy
+    suffix = f"_limit{args.limit}" if args.limit is not None else ""
+    output = RESULTS_FOLDER / args.dataset / f"{run}_{args.split}{suffix}"
+    trajectories_file = Path(f"{output}.jsonl")
+    metrics_file = Path(f"{output}.metrics.json")
+
+    metrics = evaluate(game_files, policy, trajectories_file, args.max_steps)
+
+    metrics_file.write_text(json.dumps({"settings": vars(args), "metrics": metrics}, indent=2) + "\n")
     print(json.dumps(metrics, indent=2))
+    print(f"Results written to {trajectories_file} and {metrics_file}")
