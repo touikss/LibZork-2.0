@@ -29,12 +29,14 @@ def generate_simple_game(seed, path, test, goal, rewards):
     return compile_game(game, options)
 
 
-def generate_custom_game(seed, path, world_size, nb_objects, quest_length, quest_breadth):
+def generate_custom_game(seed, path, world_size, nb_objects, quest_min_length, quest_max_length, quest_breadth):
     """tw-make custom: random map and quest, sized by the given parameters."""
     options = make_options(seed, path)
     options.nb_rooms = world_size
     options.nb_objects = nb_objects
-    options.quest_length = quest_length
+    options.chaining.min_length = quest_min_length
+    options.chaining.max_length = quest_max_length
+    options.chaining.max_depth = quest_max_length
     options.quest_breadth = quest_breadth
     game = make_game(options)
     return compile_game(game, options)
@@ -61,7 +63,7 @@ def generate_split(split, seeds, args):
                 future = pool.submit(generate_simple_game, seed, path, split == "test", args.goal, args.rewards)
             else:
                 future = pool.submit(generate_custom_game, seed, path, args.world_size, args.nb_objects,
-                                     args.quest_length, args.quest_breadth)
+                                     args.quest_min_length, args.quest_max_length, args.quest_breadth)
             futures[future] = seed
 
         for done, future in enumerate(as_completed(futures), 1):
@@ -187,7 +189,12 @@ def parse_args():
     custom = modes.add_parser("custom", parents=[common], help="tw-make custom games (level 2)")
     custom.add_argument("--world-size", type=int, default=5, help="number of rooms")
     custom.add_argument("--nb-objects", type=int, default=10, help="number of objects")
-    custom.add_argument("--quest-length", type=int, default=5, help="number of actions needed to win")
+    custom.add_argument("--quest-length", type=int, default=5,
+                        help="number of actions needed to win (shorthand for min = max)")
+    custom.add_argument("--quest-min-length", type=int, default=None,
+                        help="minimum number of actions needed to win (default: --quest-length)")
+    custom.add_argument("--quest-max-length", type=int, default=None,
+                        help="maximum number of actions needed to win (default: --quest-length)")
     custom.add_argument("--quest-breadth", type=int, default=1, help="number of subquests (1 = linear quest)")
 
     summary = modes.add_parser("summary", help="only rebuild data/<name>/summary.json from the existing games")
@@ -195,6 +202,14 @@ def parse_args():
 
     args = parser.parse_args()
     args.name = args.name or args.mode
+
+    if args.mode == "custom":
+        if args.quest_min_length is None:
+            args.quest_min_length = args.quest_length
+        if args.quest_max_length is None:
+            args.quest_max_length = args.quest_length
+        if args.quest_min_length > args.quest_max_length:
+            parser.error("--quest-min-length must not be greater than --quest-max-length")
     return args
 
 
