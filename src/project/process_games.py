@@ -1,5 +1,7 @@
+import argparse
 import json
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 from datasets import Dataset
@@ -7,7 +9,7 @@ from datasets import Dataset
 from core import clean_feedback, initial_history, play, truncate_history
 from policies import ExpertPolicy
 
-DATASET_FOLDER = Path("data/simple")
+DATA_FOLDER = Path("data")
 SPLITS = ["train", "val", "test"]
 
 
@@ -17,23 +19,32 @@ def game_metadata(game_file):
         return json.load(f)["metadata"]
 
 
-def collect_game(game_file):
+def collect_game(game_file, max_steps=50):
     metadata = game_metadata(game_file)
-    trajectory = play(game_file, ExpertPolicy())
+    trajectory = play(game_file, ExpertPolicy(), max_steps)
     return { **trajectory, "uuid": metadata["uuid"], "seeds": metadata["seeds"] }
 
 
-def collect_split(games_folder, output_file):
+def collect_split(games_folder, output_file, max_steps=50, workers=None):
     """Play every game of `games_folder` with the expert and write one trajectory per line."""
     game_files = sorted(Path(games_folder).glob("*.z8"))
+    split = Path(games_folder).name
+    if not game_files:
+        print(f"[{split}] no game found in {games_folder}, skipped", flush=True)
+        return
 
-    with ProcessPoolExecutor() as pool, open(output_file, "w") as f:
-        for done, trajectory in enumerate(pool.map(collect_game, game_files), 1):
+    won = 0
+    with ProcessPoolExecutor(max_workers=workers) as pool, open(output_file, "w") as f:
+        results = pool.map(partial(collect_game, max_steps=max_steps), game_files)
+        for done, trajectory in enumerate(results, 1):
             f.write(json.dumps(trajectory, ensure_ascii=False) + "\n")
+            won += trajectory["won"]
             if not trajectory["won"]:
                 print(f"WARNING: expert did not win {trajectory['game_id']}", flush=True)
             if done % 50 == 0 or done == len(game_files):
-                print(f"[{Path(games_folder).name}] {done}/{len(game_files)} games played", flush=True)
+                print(f"[{split}] {done}/{len(game_files)} games played", flush=True)
+
+    print(f"[{split}] expert won {won}/{len(game_files)} games -> {output_file}", flush=True)
 
 
 def load_trajectories(jsonl_file):
@@ -77,6 +88,20 @@ def make_dataset(jsonl_file, max_turns=None, only_won=True):
     return Dataset.from_list(examples)
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Play the games of a dataset with the expert and save the trajectories.")
+    parser.add_argument("name", help="dataset name: games are read from data/<name>/<split>/")
+    parser.add_argument("--splits", nargs="+", default=SPLITS, choices=SPLITS, help="splits to collect (default: all)")
+    parser.add_argument("--max-steps", type=int, default=50, help="maximum number of moves per game")
+    parser.add_argument("--workers", type=int, default=None, help="number of parallel processes (default: all cores)")
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    for split in SPLITS:
-        collect_split(DATASET_FOLDER / split, DATASET_FOLDER / f"{split}.jsonl")
+    args = parse_args()
+    folder = DATA_FOLDER / args.name
+    if not folder.is_dir():
+        raise SystemExit(f"{folder} does not exist: generate the games first.")
+
+    for split in args.splits:
+        collect_split(folder / split, folder / f"{split}.jsonl", args.max_steps, args.workers)
