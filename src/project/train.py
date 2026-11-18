@@ -2,6 +2,7 @@ import argparse
 import json
 from pathlib import Path
 
+from datasets import concatenate_datasets
 from peft import LoraConfig, TaskType
 from trl import SFTConfig, SFTTrainer
 
@@ -19,10 +20,14 @@ LORA_TARGETS["all"] = LORA_TARGETS["attention"] + LORA_TARGETS["mlp"]
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Fine-tune a model with LoRA on the expert trajectories of a dataset.")
-    parser.add_argument("dataset", help="dataset name: trajectories are read from data/<dataset>/{train,val}.jsonl")
+    parser = argparse.ArgumentParser(
+        description="Fine-tune a model with LoRA on the expert trajectories of one or several datasets.")
+    parser.add_argument("datasets", nargs="+", metavar="dataset",
+                        help="dataset name(s): trajectories are read from data/<dataset>/{train,val}.jsonl "
+                             "and concatenated when several are given")
     parser.add_argument("--run-name", default=None,
-                        help="the run is saved in checkpoints/<run-name>/ (default: the dataset name)")
+                        help="the run is saved in checkpoints/<run-name>/ "
+                             "(default: the dataset name; required with several datasets)")
     parser.add_argument("--overwrite", action="store_true", help="allow writing into an existing run folder")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="base model")
     parser.add_argument("--seed", type=int, default=42)
@@ -31,7 +36,7 @@ def parse_args():
     data.add_argument("--max-turns", type=int, default=None,
                       help="K: number of past turns kept in the prompt (default: all). Use the same value at evaluation")
     data.add_argument("--train-games", type=int, default=None,
-                      help="only use the first N training games (default: all)")
+                      help="only use the first N training games of each dataset (default: all)")
 
     lora = parser.add_argument_group("LoRA")
     lora.add_argument("--lora-r", type=int, default=8, help="rank")
@@ -49,20 +54,42 @@ def parse_args():
     training.add_argument("--max-length", type=int, default=8000,
                           help="longer examples are truncated at the end, which removes the action to learn")
     training.add_argument("--eval-steps", type=int, default=100, help="evaluate on val every N optimizer steps")
-    return parser.parse_args()
+
+    args = parser.parse_args()
+    if len(set(args.datasets)) != len(args.datasets):
+        parser.error("the same dataset is listed twice")
+    if args.run_name is None:
+        if len(args.datasets) > 1:
+            parser.error("--run-name is required when training on several datasets")
+        args.run_name = args.datasets[0]
+    return args
+
+
+def load_examples(datasets, split, max_turns, max_games=None):
+    """Examples of `split` for every dataset, concatenated. The trainer shuffles them at each epoch."""
+    parts = []
+    for dataset in datasets:
+        part = make_dataset(DATA_FOLDER / dataset / f"{split}.jsonl", max_turns, max_games=max_games)
+        print(f"  {dataset} {split}: {len(part)} examples")
+        parts.append(part)
+    return concatenate_datasets(parts)
 
 
 if __name__ == "__main__":
     args = parse_args()
 
-    dataset_folder = DATA_FOLDER / args.dataset
-    run_folder = CHECKPOINTS_FOLDER / (args.run_name or args.dataset)
+    run_folder = CHECKPOINTS_FOLDER / args.run_name
     final_folder = run_folder / "final"
     if run_folder.exists() and any(run_folder.iterdir()) and not args.overwrite:
         raise SystemExit(f"{run_folder} already exists: choose another --run-name or pass --overwrite.")
 
-    train_dataset = make_dataset(dataset_folder / "train.jsonl", args.max_turns, max_games=args.train_games)
-    val_dataset = make_dataset(dataset_folder / "val.jsonl", args.max_turns)
+    missing = [str(DATA_FOLDER / dataset / f"{split}.jsonl") for dataset in args.datasets for split in ("train", "val")
+               if not (DATA_FOLDER / dataset / f"{split}.jsonl").exists()]
+    if missing:
+        raise SystemExit(f"Missing trajectories: {', '.join(missing)}. Run process_games.py on these datasets first.")
+
+    train_dataset = load_examples(args.datasets, "train", args.max_turns, args.train_games)
+    val_dataset = load_examples(args.datasets, "val", args.max_turns)
     print(f"{len(train_dataset)} training examples, {len(val_dataset)} validation examples")
 
     peft_config = LoraConfig(

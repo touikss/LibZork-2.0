@@ -1,5 +1,6 @@
 import argparse
 import json
+import random
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
@@ -12,6 +13,7 @@ from textworld.generator import compile_game, make_game
 
 DATA_FOLDER = Path("data")
 SPLITS = ["train", "val", "test"]
+MAX_FIRST_SEED = 1_000_000
 
 
 def make_options(seed, path, overwrite=False):
@@ -184,6 +186,34 @@ def write_summary(name, generation=None):
     return summary
 
 
+def recorded_first_seed(name):
+    """First seed of an existing dataset, read from its summary (0 for datasets older than --first-seed)."""
+    summary_file = DATA_FOLDER / name / "summary.json"
+    if not summary_file.exists():
+        return None
+    generation = json.loads(summary_file.read_text()).get("generation") or {}
+    return (generation.get("parameters") or {}).get("first_seed", 0)
+
+
+def used_seed_ranges():
+    """[first, last] seed ranges of the splits of every existing dataset, read from their summaries."""
+    ranges = []
+    for summary_file in DATA_FOLDER.glob("*/summary.json"):
+        for split in json.loads(summary_file.read_text())["splits"].values():
+            if split.get("seeds"):
+                ranges.append(tuple(split["seeds"]))
+    return ranges
+
+
+def draw_first_seed(count):
+    """Random first seed such that the `count` seeds that follow it are used by no existing dataset."""
+    used = used_seed_ranges()
+    while True:
+        first = random.randrange(MAX_FIRST_SEED)
+        if all(first + count - 1 < low or first > high for low, high in used):
+            return first
+
+
 def parse_args():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--name", help="dataset name: games go to data/<name>/ (default: the mode)")
@@ -191,6 +221,9 @@ def parse_args():
     common.add_argument("--val", type=int, default=50, help="number of validation games")
     common.add_argument("--test", type=int, default=100, help="number of test games")
     common.add_argument("--overwrite", action="store_true", help="allow generating into an existing dataset folder")
+    common.add_argument("--first-seed", type=int, default=None,
+                        help="seed of the first game; the next ones follow it (default: drawn at random, away from "
+                             "the seeds of the existing datasets; with --overwrite, the dataset's recorded first seed)")
 
     parser = argparse.ArgumentParser(description="Generate the train / val / test games of a dataset.")
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -239,13 +272,18 @@ if __name__ == "__main__":
     if dataset_folder.exists() and any(dataset_folder.iterdir()) and not args.overwrite:
         raise SystemExit(f"{dataset_folder} already exists: choose another --name or pass --overwrite.")
 
-    val_start = args.train
-    test_start = args.train + args.val
+    if args.first_seed is None:
+        args.first_seed = recorded_first_seed(args.name)
+    if args.first_seed is None:
+        args.first_seed = draw_first_seed(args.train + args.val + args.test)
+    val_start = args.first_seed + args.train
+    test_start = val_start + args.val
     seeds = {
-        "train": range(0, val_start),
+        "train": range(args.first_seed, val_start),
         "val": range(val_start, test_start),
         "test": range(test_start, test_start + args.test),
     }
+    print(f"Seeds {args.first_seed} to {test_start + args.test - 1}", flush=True)
     failed = {split: generate_split(split, seeds[split], args) for split in SPLITS}
 
     write_summary(args.name, generation={
