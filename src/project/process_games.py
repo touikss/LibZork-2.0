@@ -7,6 +7,7 @@ from pathlib import Path
 from datasets import Dataset
 
 from core import clean_feedback, initial_history, play, truncate_history
+from generate_games import write_summary
 from policies import ExpertPolicy
 
 DATA_FOLDER = Path("data")
@@ -21,8 +22,20 @@ def game_metadata(game_file):
 
 def collect_game(game_file, max_steps=50):
     metadata = game_metadata(game_file)
-    trajectory = play(game_file, ExpertPolicy(), max_steps)
-    return { **trajectory, "uuid": metadata["uuid"], "seeds": metadata["seeds"] }
+    try:
+        trajectory = play(game_file, ExpertPolicy(), max_steps)
+    except ValueError:
+        trajectory = { "game_id": Path(game_file).stem, "won": False }
+    return { **trajectory, "uuid": metadata.get("uuid"), "seeds": metadata.get("seeds") }
+
+
+def set_aside(games_folder, game_id):
+    """Move the files of a game (.z8, .json, .ni) to data/<name>/unwinnable/<split>/."""
+    games_folder = Path(games_folder)
+    destination = games_folder.parent / "unwinnable" / games_folder.name
+    destination.mkdir(parents=True, exist_ok=True)
+    for f in games_folder.glob(f"{game_id}.*"):
+        f.replace(destination / f.name)
 
 
 def collect_split(games_folder, output_file, max_steps=50, workers=None):
@@ -31,20 +44,27 @@ def collect_split(games_folder, output_file, max_steps=50, workers=None):
     split = Path(games_folder).name
     if not game_files:
         print(f"[{split}] no game found in {games_folder}, skipped", flush=True)
-        return
+        return []
 
-    won = 0
+    unwinnable = []
     with ProcessPoolExecutor(max_workers=workers) as pool, open(output_file, "w") as f:
         results = pool.map(partial(collect_game, max_steps=max_steps), game_files)
         for done, trajectory in enumerate(results, 1):
-            f.write(json.dumps(trajectory, ensure_ascii=False) + "\n")
-            won += trajectory["won"]
-            if not trajectory["won"]:
-                print(f"WARNING: expert did not win {trajectory['game_id']}", flush=True)
+            if trajectory["won"]:
+                f.write(json.dumps(trajectory, ensure_ascii=False) + "\n")
+            else:
+                unwinnable.append(trajectory["game_id"])
             if done % 50 == 0 or done == len(game_files):
                 print(f"[{split}] {done}/{len(game_files)} games played", flush=True)
 
-    print(f"[{split}] expert won {won}/{len(game_files)} games -> {output_file}", flush=True)
+    for game_id in unwinnable:
+        set_aside(games_folder, game_id)
+
+    print(f"[{split}] {len(game_files) - len(unwinnable)} trajectories -> {output_file}", flush=True)
+    if unwinnable:
+        destination = Path(games_folder).parent / "unwinnable" / split
+        print(f"[{split}] {len(unwinnable)} games the expert cannot win moved to {destination}: {unwinnable}", flush=True)
+    return unwinnable
 
 
 def load_trajectories(jsonl_file):
@@ -79,11 +99,14 @@ def format_trajectory(trajectory, max_turns=None):
     return examples
 
 
-def make_dataset(jsonl_file, max_turns=None, only_won=True):
+def make_dataset(jsonl_file, max_turns=None, only_won=True, max_games=None):
+    """Training examples of the games of `jsonl_file`. `max_games`: only use the first N games."""
+    trajectories = load_trajectories(jsonl_file)
+    if only_won:
+        trajectories = [trajectory for trajectory in trajectories if trajectory["won"]]
+
     examples = []
-    for trajectory in load_trajectories(jsonl_file):
-        if only_won and not trajectory["won"]:
-            continue
+    for trajectory in trajectories[:max_games]:
         examples.extend(format_trajectory(trajectory, max_turns))
     return Dataset.from_list(examples)
 
@@ -103,5 +126,9 @@ if __name__ == "__main__":
     if not folder.is_dir():
         raise SystemExit(f"{folder} does not exist: generate the games first.")
 
+    unwinnable = []
     for split in args.splits:
-        collect_split(folder / split, folder / f"{split}.jsonl", args.max_steps, args.workers)
+        unwinnable += collect_split(folder / split, folder / f"{split}.jsonl", args.max_steps, args.workers)
+
+    if unwinnable and (folder / "summary.json").exists():
+        write_summary(args.name)
