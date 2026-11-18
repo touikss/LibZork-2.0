@@ -117,6 +117,7 @@ def parse_args():
     parser.add_argument("--splits", nargs="+", default=SPLITS, choices=SPLITS, help="splits to collect (default: all)")
     parser.add_argument("--max-steps", type=int, default=50, help="maximum number of moves per game")
     parser.add_argument("--workers", type=int, default=None, help="number of parallel processes (default: all cores)")
+    parser.add_argument("--overwrite", action="store_true", help="allow replacing existing trajectory files")
     return parser.parse_args()
 
 
@@ -125,6 +126,10 @@ if __name__ == "__main__":
     folder = DATA_FOLDER / args.name
     if not folder.is_dir():
         raise SystemExit(f"{folder} does not exist: generate the games first.")
+
+    existing = [str(folder / f"{split}.jsonl") for split in args.splits if (folder / f"{split}.jsonl").exists()]
+    if existing and not args.overwrite:
+        raise SystemExit(f"{', '.join(existing)} already exist: pass --overwrite to collect them again.")
 
     unwinnable = []
     for split in args.splits:

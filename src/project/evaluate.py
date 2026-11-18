@@ -18,7 +18,9 @@ def compute_metrics(trajectories):
         "completion_rate": len(won) / len(trajectories),
         "mean_moves": sum(t["moves"] for t in trajectories) / len(trajectories),
         "mean_moves_when_won": sum(t["moves"] for t in won) / len(won) if won else None,
-        "invalid_action_rate": sum(s["action"] not in s["admissible_commands"] for s in steps) / len(steps),
+        "invalid_action_rate": sum(
+            s["action"].lower() not in {c.lower() for c in s["admissible_commands"]} for s in steps
+        ) / len(steps),
     }
 
 
@@ -57,6 +59,7 @@ def parse_args():
     parser.add_argument("--run-name", default=None,
                         help="name of the result files in results/<dataset>/ (default: the policy)")
     parser.add_argument("--seed", type=int, default=0, help="seed of the random policy")
+    parser.add_argument("--overwrite", action="store_true", help="allow replacing existing result files")
 
     llm = parser.add_argument_group("LLM policies (base, finetuned)")
     llm.add_argument("--model", default=None,
@@ -81,6 +84,16 @@ if __name__ == "__main__":
     if not game_files:
         raise SystemExit(f"No game found in {games_folder}.")
 
+    run = args.run_name or args.policy
+    suffix = f"_limit{args.limit}" if args.limit is not None else ""
+    output = RESULTS_FOLDER / args.dataset / f"{run}_{args.split}{suffix}"
+    trajectories_file = Path(f"{output}.jsonl")
+    metrics_file = Path(f"{output}.metrics.json")
+
+    existing = [str(f) for f in (trajectories_file, metrics_file) if f.exists()]
+    if existing and not args.overwrite:
+        raise SystemExit(f"{', '.join(existing)} already exist: choose another --run-name or pass --overwrite.")
+
     if args.policy == "random":
         policy = RandomPolicy(args.seed)
     elif args.policy == "expert":
@@ -89,12 +102,6 @@ if __name__ == "__main__":
         if args.model is None:
             args.model = adapter_base_model(args.adapter) if args.adapter else DEFAULT_MODEL
         policy = load_llm_policy(args.model, args.adapter, args.max_turns)
-
-    run = args.run_name or args.policy
-    suffix = f"_limit{args.limit}" if args.limit is not None else ""
-    output = RESULTS_FOLDER / args.dataset / f"{run}_{args.split}{suffix}"
-    trajectories_file = Path(f"{output}.jsonl")
-    metrics_file = Path(f"{output}.metrics.json")
 
     metrics = evaluate(game_files, policy, trajectories_file, args.max_steps)
 

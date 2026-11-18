@@ -14,30 +14,33 @@ DATA_FOLDER = Path("data")
 SPLITS = ["train", "val", "test"]
 
 
-def make_options(seed, path):
+def make_options(seed, path, overwrite=False):
     options = GameOptions()
+    options.force_recompile = overwrite
     options.seeds = {"map": seed, "objects": seed, "quest": seed, "grammar": seed}
     options.path = str(path)
     return options
 
 
-def generate_simple_game(seed, path, test, goal, rewards):
+def generate_simple_game(seed, path, overwrite, test, goal, rewards):
     """tw-simple: fixed house and quest skeleton, only the text settings can be chosen."""
-    options = make_options(seed, path)
+    options = make_options(seed, path, overwrite)
     settings = {"rewards": rewards, "goal": goal, "test": test}
     game = make_simple_game(settings, options)
     return compile_game(game, options)
 
 
-def generate_custom_game(seed, path, world_size, nb_objects, quest_min_length, quest_max_length, quest_breadth):
+def generate_custom_game(seed, path, overwrite, world_size, nb_objects, quest_min_length, quest_max_length,
+                         quest_breadth, goal="detailed"):
     """tw-make custom: random map and quest, sized by the given parameters."""
-    options = make_options(seed, path)
+    options = make_options(seed, path, overwrite)
     options.nb_rooms = world_size
     options.nb_objects = nb_objects
     options.chaining.min_length = quest_min_length
     options.chaining.max_length = quest_max_length
     options.chaining.max_depth = quest_max_length
     options.quest_breadth = quest_breadth
+    options.grammar.only_last_action = goal == "brief"
     game = make_game(options)
     game.metadata["desc"] = "Custom game"
     game.metadata["seeds"] = options.seeds
@@ -45,6 +48,7 @@ def generate_custom_game(seed, path, world_size, nb_objects, quest_min_length, q
     game.metadata["nb_objects"] = nb_objects
     game.metadata["quest_length"] = [quest_min_length, quest_max_length]
     game.metadata["quest_breadth"] = quest_breadth
+    game.metadata["goal"] = goal
     return compile_game(game, options)
 
 
@@ -66,10 +70,10 @@ def generate_split(split, seeds, args):
         futures = {}
         for seed, path in paths.items():
             if args.mode == "simple":
-                future = pool.submit(generate_simple_game, seed, path, split == "test", args.goal, args.rewards)
+                future = pool.submit(generate_simple_game, seed, path, args.overwrite, split == "test", args.goal, args.rewards)
             else:
-                future = pool.submit(generate_custom_game, seed, path, args.world_size, args.nb_objects,
-                                     args.quest_min_length, args.quest_max_length, args.quest_breadth)
+                future = pool.submit(generate_custom_game, seed, path, args.overwrite, args.world_size, args.nb_objects,
+                                     args.quest_min_length, args.quest_max_length, args.quest_breadth, args.goal)
             futures[future] = seed
 
         for done, future in enumerate(as_completed(futures), 1):
@@ -186,6 +190,7 @@ def parse_args():
     common.add_argument("--train", type=int, default=500, help="number of training games")
     common.add_argument("--val", type=int, default=50, help="number of validation games")
     common.add_argument("--test", type=int, default=100, help="number of test games")
+    common.add_argument("--overwrite", action="store_true", help="allow generating into an existing dataset folder")
 
     parser = argparse.ArgumentParser(description="Generate the train / val / test games of a dataset.")
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -204,6 +209,8 @@ def parse_args():
     custom.add_argument("--quest-max-length", type=int, default=None,
                         help="maximum number of actions needed to win (default: --quest-length)")
     custom.add_argument("--quest-breadth", type=int, default=1, help="number of subquests (1 = linear quest)")
+    custom.add_argument("--goal", default="detailed", choices=["detailed", "brief"],
+                        help="objective shown to the player: every step of the quest, or only its last action")
 
     summary = modes.add_parser("summary", help="only rebuild data/<name>/summary.json from the existing games")
     summary.add_argument("--name", required=True)
@@ -227,6 +234,10 @@ if __name__ == "__main__":
     if args.mode == "summary":
         write_summary(args.name)
         raise SystemExit
+
+    dataset_folder = DATA_FOLDER / args.name
+    if dataset_folder.exists() and any(dataset_folder.iterdir()) and not args.overwrite:
+        raise SystemExit(f"{dataset_folder} already exists: choose another --name or pass --overwrite.")
 
     val_start = args.train
     test_start = args.train + args.val
