@@ -24,19 +24,22 @@ class ExpertPolicy:
 
 
 class LLMPolicy:
-    def __init__(self, model, tokenizer, max_turns=None, max_new_tokens=16, temperature=0.0):
+    MAX_LENGTH_RATIO = 2
+
+    def __init__(self, model, tokenizer, max_turns=None, max_new_tokens=16, temperature=0.0, max_batch_tokens=16384):
         self.model = model
         self.tokenizer = tokenizer
         self.max_turns = max_turns
         self.max_new_tokens = max_new_tokens
         self.temperature = temperature
+        self.max_batch_tokens = max_batch_tokens
 
     def __call__(self, history, infos=None):
         return self.act_batch([history])[0]
 
     @torch.inference_mode()
     def act_batch(self, histories, infos=None):
-        """One action per history. The prompts are generated together, in a single batch."""
+        """One action per history. Prompts of similar length are generated together."""
         self.model.eval()
 
         prompts = [
@@ -45,28 +48,55 @@ class LLMPolicy:
             )
             for history in histories
         ]
-        inputs = self.tokenizer(
-            prompts, return_tensors="pt", padding=True, padding_side="left", add_special_tokens=False
-        ).to(self.model.device)
+        token_ids = self.tokenizer(prompts, add_special_tokens=False)["input_ids"]
+
+        actions = [None] * len(histories)
+        for group in self.group_by_length(token_ids):
+            texts = self.generate([token_ids[i] for i in group])
+            for i, text in zip(group, texts):
+                actions[i] = clean_action(text)
+        return actions
+
+    def group_by_length(self, token_ids):
+        """Indices of the prompts, grouped by similar length (MAX_LENGTH_RATIO) and within max_batch_tokens."""
+        order = sorted(range(len(token_ids)), key=lambda i: len(token_ids[i]))
+        groups, group = [], []
+        for i in order:
+            length = len(token_ids[i]) + self.max_new_tokens
+            too_long = group and len(token_ids[i]) > self.MAX_LENGTH_RATIO * len(token_ids[group[0]])
+            too_big = group and (len(group) + 1) * length > self.max_batch_tokens
+            if too_long or too_big:
+                groups.append(group)
+                group = []
+            group.append(i)
+        if group:
+            groups.append(group)
+        return groups
+
+    def generate(self, token_ids):
+        """Greedy (or sampled) continuation of each prompt, in one generate call. Returns the decoded texts."""
+        length = max(len(ids) for ids in token_ids)
+        pad_id = self.tokenizer.pad_token_id
+        input_ids = torch.tensor([[pad_id] * (length - len(ids)) + ids for ids in token_ids], device=self.model.device)
+        attention_mask = torch.tensor([[0] * (length - len(ids)) + [1] * len(ids) for ids in token_ids],
+                                      device=self.model.device)
 
         sample = self.temperature > 0
         generated = self.model.generate(
-            **inputs,
+            input_ids=input_ids,
+            attention_mask=attention_mask,
             max_new_tokens=self.max_new_tokens,
             do_sample=sample,
             temperature=self.temperature if sample else None,
             top_p=None,
             top_k=None,
             repetition_penalty=1.0,
-            pad_token_id=self.tokenizer.pad_token_id,
+            pad_token_id=pad_id,
         )
-
-        prompt_length = inputs["input_ids"].shape[1]
-        texts = self.tokenizer.batch_decode(generated[:, prompt_length:], skip_special_tokens=True)
-        return [clean_action(text) for text in texts]
+        return self.tokenizer.batch_decode(generated[:, length:], skip_special_tokens=True)
 
 
-def load_llm_policy(model_name, adapter_path=None, max_turns=None):
+def load_llm_policy(model_name, adapter_path=None, max_turns=None, max_batch_tokens=16384):
     """Base model if `adapter_path` is None, otherwise base model + LoRA adapter."""
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -75,4 +105,4 @@ def load_llm_policy(model_name, adapter_path=None, max_turns=None):
     model = AutoModelForCausalLM.from_pretrained(model_name, dtype="auto", device_map="auto")
     if adapter_path is not None:
         model = PeftModel.from_pretrained(model, adapter_path)
-    return LLMPolicy(model, tokenizer, max_turns=max_turns)
+    return LLMPolicy(model, tokenizer, max_turns=max_turns, max_batch_tokens=max_batch_tokens)

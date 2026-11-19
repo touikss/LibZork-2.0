@@ -64,6 +64,9 @@ def parse_args():
     llm.add_argument("--model", default=None,
                      help=f"base model (default: the adapter's base model, or {DEFAULT_MODEL})")
     llm.add_argument("--adapter", default=None, help="folder of the LoRA adapter, e.g. checkpoints/final")
+    llm.add_argument("--max-batch-tokens", type=int, default=16384,
+                     help="maximum padded tokens per generate call; games with long histories are generated in "
+                          "smaller groups (lower it if the GPU runs out of memory)")
     llm.add_argument("--batch-size", type=int, default=8,
                      help="number of games played at the same time (lower it if the GPU runs out of memory)")
     llm.add_argument("--max-turns", type=int, default=None,
@@ -102,7 +105,7 @@ if __name__ == "__main__":
     else:
         if args.model is None:
             args.model = adapter_base_model(args.adapter) if args.adapter else DEFAULT_MODEL
-        policy = load_llm_policy(args.model, args.adapter, args.max_turns)
+        policy = load_llm_policy(args.model, args.adapter, args.max_turns, args.max_batch_tokens)
 
     batch_size = args.batch_size if args.policy in ("base", "finetuned") else 1
     metrics = evaluate(game_files, policy, trajectories_file, args.max_steps, batch_size)
