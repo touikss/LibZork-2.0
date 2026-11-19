@@ -7,12 +7,14 @@ from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 
+import textworld.generator as tw_generator
 from textworld import GameOptions
 from textworld.challenges.tw_simple.simple import make as make_simple_game
 from textworld.generator import compile_game, make_game
 
 DATA_FOLDER = Path("data")
 SPLITS = ["train", "val", "test"]
+VOCABULARIES = {"house": None, "novel": Path(__file__).parent / "novel_vocabulary.twg"}
 MAX_FIRST_SEED = 1_000_000
 
 
@@ -32,8 +34,27 @@ def generate_simple_game(seed, path, overwrite, test, goal, rewards):
     return compile_game(game, options)
 
 
+def make_game_with_vocabulary(options, vocabulary_file=None):
+    """make_game, with the rules of `vocabulary_file` replacing those of the house grammar."""
+    if vocabulary_file is None:
+        return make_game(options)
+
+    original_make_grammar = tw_generator.make_grammar
+
+    def make_grammar(*args, **kwargs):
+        grammar = original_make_grammar(*args, **kwargs)
+        grammar._parse(str(vocabulary_file))
+        return grammar
+
+    tw_generator.make_grammar = make_grammar
+    try:
+        return make_game(options)
+    finally:
+        tw_generator.make_grammar = original_make_grammar
+
+
 def generate_custom_game(seed, path, overwrite, world_size, nb_objects, quest_min_length, quest_max_length,
-                         quest_breadth, goal="detailed"):
+                         quest_breadth, goal="detailed", vocabulary="house"):
     """tw-make custom: random map and quest, sized by the given parameters."""
     options = make_options(seed, path, overwrite)
     options.nb_rooms = world_size
@@ -43,7 +64,7 @@ def generate_custom_game(seed, path, overwrite, world_size, nb_objects, quest_mi
     options.chaining.max_depth = quest_max_length
     options.quest_breadth = quest_breadth
     options.grammar.only_last_action = goal == "brief"
-    game = make_game(options)
+    game = make_game_with_vocabulary(options, VOCABULARIES[vocabulary])
     game.metadata["desc"] = "Custom game"
     game.metadata["seeds"] = options.seeds
     game.metadata["world_size"] = world_size
@@ -51,6 +72,7 @@ def generate_custom_game(seed, path, overwrite, world_size, nb_objects, quest_mi
     game.metadata["quest_length"] = [quest_min_length, quest_max_length]
     game.metadata["quest_breadth"] = quest_breadth
     game.metadata["goal"] = goal
+    game.metadata["vocabulary"] = vocabulary
     return compile_game(game, options)
 
 
@@ -75,7 +97,8 @@ def generate_split(split, seeds, args):
                 future = pool.submit(generate_simple_game, seed, path, args.overwrite, split == "test", args.goal, args.rewards)
             else:
                 future = pool.submit(generate_custom_game, seed, path, args.overwrite, args.world_size, args.nb_objects,
-                                     args.quest_min_length, args.quest_max_length, args.quest_breadth, args.goal)
+                                     args.quest_min_length, args.quest_max_length, args.quest_breadth, args.goal,
+                                     args.vocabulary)
             futures[future] = seed
 
         for done, future in enumerate(as_completed(futures), 1):
@@ -244,6 +267,9 @@ def parse_args():
     custom.add_argument("--quest-breadth", type=int, default=1, help="number of subquests (1 = linear quest)")
     custom.add_argument("--goal", default="detailed", choices=["detailed", "brief"],
                         help="objective shown to the player: every step of the quest, or only its last action")
+    custom.add_argument("--vocabulary", default="house", choices=sorted(VOCABULARIES),
+                        help="house: TextWorld's names. novel: rooms, containers, supporters, objects, food and key "
+                             "prefixes replaced by words absent from the house grammar (src/project/novel_vocabulary.twg)")
 
     summary = modes.add_parser("summary", help="only rebuild data/<name>/summary.json from the existing games")
     summary.add_argument("--name", required=True)
