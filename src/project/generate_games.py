@@ -209,31 +209,38 @@ def write_summary(name, generation=None):
     return summary
 
 
-def recorded_first_seed(name):
-    """First seed of an existing dataset, read from its summary (0 for datasets older than --first-seed)."""
+def recorded_seeds(name):
+    """(first_seed, test_first_seed) recorded in the summary of a dataset, or None."""
     summary_file = DATA_FOLDER / name / "summary.json"
     if not summary_file.exists():
         return None
-    generation = json.loads(summary_file.read_text()).get("generation") or {}
-    return (generation.get("parameters") or {}).get("first_seed", 0)
+    parameters = (json.loads(summary_file.read_text()).get("generation") or {}).get("parameters") or {}
+    return parameters.get("first_seed", 0), parameters.get("test_first_seed")
 
 
-def used_seed_ranges():
-    """[first, last] seed ranges of the splits of every existing dataset, read from their summaries."""
+def used_seed_ranges(exclude=None):
+    """(first, last, dataset, split) of every split of every dataset, archived ones included."""
     ranges = []
-    for summary_file in DATA_FOLDER.glob("*/summary.json"):
-        for split in json.loads(summary_file.read_text())["splits"].values():
-            if split.get("seeds"):
-                ranges.append(tuple(split["seeds"]))
+    for summary_file in DATA_FOLDER.rglob("summary.json"):
+        dataset = summary_file.parent.name
+        if dataset == exclude:
+            continue
+        for split, summary in json.loads(summary_file.read_text())["splits"].items():
+            if summary.get("seeds"):
+                ranges.append((*summary["seeds"], dataset, split))
     return ranges
 
 
-def draw_first_seed(count):
-    """Random first seed such that the `count` seeds that follow it are used by no existing dataset."""
-    used = used_seed_ranges()
+def overlaps(first, last, low, high):
+    return not (last < low or first > high)
+
+
+def draw_first_seed(count, also_avoid=()):
+    """Random first seed whose `count` seeds are used by no dataset and avoid the ranges of `also_avoid`."""
+    avoid = [(low, high) for low, high, _, _ in used_seed_ranges()] + list(also_avoid)
     while True:
         first = random.randrange(MAX_FIRST_SEED)
-        if all(first + count - 1 < low or first > high for low, high in used):
+        if not any(overlaps(first, first + count - 1, low, high) for low, high in avoid):
             return first
 
 
@@ -247,6 +254,10 @@ def parse_args():
     common.add_argument("--first-seed", type=int, default=None,
                         help="seed of the first game; the next ones follow it (default: drawn at random, away from "
                              "the seeds of the existing datasets; with --overwrite, the dataset's recorded first seed)")
+    common.add_argument("--test-first-seed", type=int, default=None,
+                        help="seed of the first test game, independently of the train and val seeds. Give the same "
+                             "value to several datasets to test them on the same worlds (default: the test follows "
+                             "the val)")
 
     parser = argparse.ArgumentParser(description="Generate the train / val / test games of a dataset.")
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -298,18 +309,40 @@ if __name__ == "__main__":
     if dataset_folder.exists() and any(dataset_folder.iterdir()) and not args.overwrite:
         raise SystemExit(f"{dataset_folder} already exists: choose another --name or pass --overwrite.")
 
+    recorded = recorded_seeds(args.name)
+    if recorded is not None:
+        if args.first_seed is None:
+            args.first_seed = recorded[0]
+        if args.test_first_seed is None:
+            args.test_first_seed = recorded[1]
+
+    if args.test_first_seed is not None:
+        test_last = args.test_first_seed + args.test - 1
+        clashes = [f"{dataset}/{split} ({low}-{high})" for low, high, dataset, split in used_seed_ranges(exclude=args.name)
+                   if split != "test" and args.test > 0 and overlaps(args.test_first_seed, test_last, low, high)]
+        if clashes:
+            raise SystemExit(f"Test seeds {args.test_first_seed}-{test_last} are training seeds of: {', '.join(clashes)}. "
+                             "Choose another --test-first-seed.")
+
     if args.first_seed is None:
-        args.first_seed = recorded_first_seed(args.name)
-    if args.first_seed is None:
-        args.first_seed = draw_first_seed(args.train + args.val + args.test)
+        if args.test_first_seed is None:
+            args.first_seed = draw_first_seed(args.train + args.val + args.test)
+        elif args.train + args.val > 0:
+            test_range = (args.test_first_seed, args.test_first_seed + args.test - 1)
+            args.first_seed = draw_first_seed(args.train + args.val, also_avoid=[test_range])
+        else:
+            args.first_seed = args.test_first_seed
+
     val_start = args.first_seed + args.train
-    test_start = val_start + args.val
+    test_start = args.test_first_seed if args.test_first_seed is not None else val_start + args.val
     seeds = {
         "train": range(args.first_seed, val_start),
-        "val": range(val_start, test_start),
+        "val": range(val_start, val_start + args.val),
         "test": range(test_start, test_start + args.test),
     }
-    print(f"Seeds {args.first_seed} to {test_start + args.test - 1}", flush=True)
+    for split in SPLITS:
+        if seeds[split]:
+            print(f"{split}: seeds {seeds[split].start} to {seeds[split].stop - 1}", flush=True)
     failed = {split: generate_split(split, seeds[split], args) for split in SPLITS}
 
     write_summary(args.name, generation={
