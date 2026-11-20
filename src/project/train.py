@@ -7,7 +7,7 @@ from peft import LoraConfig, TaskType
 from transformers import AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 
-from process_games import make_dataset
+from process_games import make_dataset, trajectories_file
 
 DATA_FOLDER = Path("data")
 CHECKPOINTS_FOLDER = Path("checkpoints")
@@ -41,6 +41,10 @@ def parse_args():
                            "on all its actions; same learning signal, each game is read once instead of once per move")
     data.add_argument("--train-games", type=int, default=None,
                       help="only use the first N training games of each dataset (default: all)")
+    data.add_argument("--noise", type=float, default=0.0,
+                      help="train on the noisy expert's trajectories, data/<dataset>/train_noise<NOISE>.jsonl "
+                           "(process_games.py --noise). Validation stays on the expert's val.jsonl, so the "
+                           "val losses of all runs remain comparable")
 
     lora = parser.add_argument_group("LoRA")
     lora.add_argument("--lora-r", type=int, default=8, help="rank")
@@ -71,13 +75,13 @@ def parse_args():
     return args
 
 
-def load_examples(datasets, split, max_turns, max_games=None, tokenizer=None):
-    """Examples of `split` for every dataset, concatenated. The trainer shuffles them at each epoch."""
+def load_examples(datasets, split, max_turns, max_games=None, tokenizer=None, noise=0.0):
+    """Examples of `split` for every dataset: per game with `tokenizer`, the noisy expert's with `noise`."""
     parts = []
     for dataset in datasets:
-        part = make_dataset(DATA_FOLDER / dataset / f"{split}.jsonl", max_turns, max_games=max_games,
-                            tokenizer=tokenizer)
-        print(f"  {dataset} {split}: {len(part)} examples")
+        jsonl_file = trajectories_file(DATA_FOLDER / dataset, split, noise)
+        part = make_dataset(jsonl_file, max_turns, max_games=max_games, tokenizer=tokenizer)
+        print(f"  {jsonl_file}: {len(part)} examples")
         parts.append(part)
     return concatenate_datasets(parts)
 
@@ -90,13 +94,15 @@ if __name__ == "__main__":
     if run_folder.exists() and any(run_folder.iterdir()) and not args.overwrite:
         raise SystemExit(f"{run_folder} already exists: choose another --run-name or pass --overwrite.")
 
-    missing = [str(DATA_FOLDER / dataset / f"{split}.jsonl") for dataset in args.datasets for split in ("train", "val")
-               if not (DATA_FOLDER / dataset / f"{split}.jsonl").exists()]
+    files = [trajectories_file(DATA_FOLDER / dataset, split, args.noise if split == "train" else 0.0)
+             for dataset in args.datasets for split in ("train", "val")]
+    missing = [str(f) for f in files if not f.exists()]
     if missing:
-        raise SystemExit(f"Missing trajectories: {', '.join(missing)}. Run process_games.py on these datasets first.")
+        raise SystemExit(f"Missing trajectories: {', '.join(missing)}. Run process_games.py on these datasets first"
+                         + (f" (with --splits train --noise {args.noise:g} for the noisy ones)." if args.noise else "."))
 
     tokenizer = AutoTokenizer.from_pretrained(args.model) if args.examples == "game" else None
-    train_dataset = load_examples(args.datasets, "train", args.max_turns, args.train_games, tokenizer)
+    train_dataset = load_examples(args.datasets, "train", args.max_turns, args.train_games, tokenizer, args.noise)
     val_dataset = load_examples(args.datasets, "val", args.max_turns, tokenizer=tokenizer)
     print(f"{len(train_dataset)} training examples, {len(val_dataset)} validation examples")
 

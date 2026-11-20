@@ -23,6 +23,45 @@ class ExpertPolicy:
         return clean_action(commands[0])
 
 
+class NoisyExpertPolicy(ExpertPolicy):
+    """Expert that plays a mistake with probability `epsilon`, always followed by the expert's move (DART-style).
+
+    A mistake is invalid (share `invalid_share`: admissible earlier, not anymore) or valid but off the expert's path.
+    """
+
+    SKIPPED_VERBS = {"look", "inventory", "examine", "eat"}
+
+    def __init__(self, epsilon=0.2, invalid_share=0.5, seed=0):
+        self.epsilon = epsilon
+        self.invalid_share = invalid_share
+        self.rng = random.Random(seed)
+        self.seen = set()
+        self.last_was_noise = False
+
+    def __call__(self, history, infos):
+        if len(history) == 2:
+            self.seen, self.last_was_noise = set(), False
+
+        expert = super().__call__(history, infos)
+        admissible = {command.lower() for command in infos["admissible_commands"]}
+        self.seen |= admissible
+
+        if self.last_was_noise or self.rng.random() >= self.epsilon:
+            self.last_was_noise = False
+            return expert
+
+        def allowed(command):
+            return command != expert and command.split()[0] not in self.SKIPPED_VERBS
+
+        invalid = sorted(command for command in self.seen - admissible if allowed(command))
+        off_path = sorted(command for command in admissible if allowed(command))
+        candidates = invalid if invalid and (self.rng.random() < self.invalid_share or not off_path) else off_path
+        if not candidates:
+            return expert
+        self.last_was_noise = True
+        return self.rng.choice(candidates)
+
+
 class LLMPolicy:
     MAX_LENGTH_RATIO = 2
 

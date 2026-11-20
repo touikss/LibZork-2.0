@@ -6,9 +6,9 @@ from pathlib import Path
 
 from datasets import Dataset
 
-from core import clean_feedback, initial_history, play, truncate_history
+from core import clean_action, clean_feedback, initial_history, play, truncate_history
 from generate_games import write_summary
-from policies import ExpertPolicy
+from policies import ExpertPolicy, NoisyExpertPolicy
 
 DATA_FOLDER = Path("data")
 SPLITS = ["train", "val", "test"]
@@ -20,12 +20,23 @@ def game_metadata(game_file):
         return json.load(f)["metadata"]
 
 
-def collect_game(game_file, max_steps=50):
+def trajectories_file(folder, split, noise=0.0):
+    """data/<name>/<split>.jsonl for the expert, <split>_noise<epsilon>.jsonl for the noisy expert."""
+    return Path(folder) / (f"{split}_noise{noise:g}.jsonl" if noise else f"{split}.jsonl")
+
+
+def collect_game(game_file, max_steps=50, noise=0.0, invalid_share=0.5, seed=0):
+    """Play a game with the expert (noisy if `noise` > 0). Steps flagged `noise` are injected mistakes."""
     metadata = game_metadata(game_file)
+    game_id = Path(game_file).stem
+    policy = NoisyExpertPolicy(noise, invalid_share, seed=f"{seed}-{game_id}") if noise else ExpertPolicy()
     try:
-        trajectory = play(game_file, ExpertPolicy(), max_steps)
+        trajectory = play(game_file, policy, max_steps)
     except ValueError:
-        trajectory = { "game_id": Path(game_file).stem, "won": False }
+        trajectory = { "game_id": game_id, "won": False }
+    for step in trajectory.get("steps", []):
+        expert = clean_action(step["policy_commands"][0]) if step["policy_commands"] else None
+        step["noise"] = step["action"] != expert
     return { **trajectory, "uuid": metadata.get("uuid"), "seeds": metadata.get("seeds") }
 
 
@@ -38,8 +49,11 @@ def set_aside(games_folder, game_id):
         f.replace(destination / f.name)
 
 
-def collect_split(games_folder, output_file, max_steps=50, workers=None):
-    """Play every game of `games_folder` with the expert and write one trajectory per line."""
+def collect_split(games_folder, output_file, max_steps=50, workers=None, noise=0.0, invalid_share=0.5, seed=0):
+    """Play every game of `games_folder` with the expert and write one trajectory per line.
+
+    The games the expert cannot win are moved out of the split and their ids returned (with `noise`: only skipped).
+    """
     game_files = sorted(Path(games_folder).glob("*.z8"))
     split = Path(games_folder).name
     if not game_files:
@@ -48,7 +62,8 @@ def collect_split(games_folder, output_file, max_steps=50, workers=None):
 
     unwinnable = []
     with ProcessPoolExecutor(max_workers=workers) as pool, open(output_file, "w") as f:
-        results = pool.map(partial(collect_game, max_steps=max_steps), game_files)
+        results = pool.map(partial(collect_game, max_steps=max_steps, noise=noise, invalid_share=invalid_share,
+                                   seed=seed), game_files)
         for done, trajectory in enumerate(results, 1):
             if trajectory["won"]:
                 f.write(json.dumps(trajectory, ensure_ascii=False) + "\n")
@@ -57,10 +72,14 @@ def collect_split(games_folder, output_file, max_steps=50, workers=None):
             if done % 50 == 0 or done == len(game_files):
                 print(f"[{split}] {done}/{len(game_files)} games played", flush=True)
 
+    print(f"[{split}] {len(game_files) - len(unwinnable)} trajectories -> {output_file}", flush=True)
+    if noise:
+        if unwinnable:
+            print(f"[{split}] {len(unwinnable)} games not won by the noisy expert, skipped: {unwinnable}", flush=True)
+        return []
+
     for game_id in unwinnable:
         set_aside(games_folder, game_id)
-
-    print(f"[{split}] {len(game_files) - len(unwinnable)} trajectories -> {output_file}", flush=True)
     if unwinnable:
         destination = Path(games_folder).parent / "unwinnable" / split
         print(f"[{split}] {len(unwinnable)} games the expert cannot win moved to {destination}: {unwinnable}", flush=True)
@@ -85,12 +104,19 @@ def build_history(trajectory):
     return history
 
 
+def is_noise(trajectory, i):
+    """Whether the assistant message at index `i` of the history is a mistake injected by the noisy expert."""
+    return trajectory["steps"][(i - 2) // 2].get("noise", False)
+
+
 def format_trajectory(trajectory, max_turns=None):
-    """One training example per step: prompt = history before the action, completion = the action."""
+    """One prompt / completion example per expert step (injected mistakes get none)."""
     history = build_history(trajectory)
     examples = []
 
     for i in range(2, len(history), 2):
+        if is_noise(trajectory, i):
+            continue
         examples.append({
             "prompt": truncate_history(history[:i], max_turns),
             "completion": [history[i]],
@@ -100,7 +126,10 @@ def format_trajectory(trajectory, max_turns=None):
 
 
 def format_game(trajectory, tokenizer):
-    """One training example per game: the whole conversation, already tokenized, with the loss on every action."""
+    """One tokenized example per game, with the loss on the expert's actions only.
+
+    Same as one example per step with the full history (causal model), but each game is read once.
+    """
     def tokenize(messages, add_generation_prompt=False):
         return tokenizer.apply_chat_template(
             messages, add_generation_prompt=add_generation_prompt, tokenize=True, return_dict=True
@@ -119,7 +148,8 @@ def format_game(trajectory, tokenizer):
                 f"{trajectory['game_id']}: the tokens of a partial history are not a prefix of the full game, "
                 "the per-game format cannot be used with this tokenizer / chat template."
             )
-        labels[start:end] = input_ids[start:end]
+        if not is_noise(trajectory, i):
+            labels[start:end] = input_ids[start:end]
 
     return { "input_ids": input_ids, "labels": labels }
 
@@ -149,7 +179,21 @@ def parse_args():
     parser.add_argument("--max-steps", type=int, default=50, help="maximum number of moves per game")
     parser.add_argument("--workers", type=int, default=None, help="number of parallel processes (default: all cores)")
     parser.add_argument("--overwrite", action="store_true", help="allow replacing existing trajectory files")
-    return parser.parse_args()
+
+    noisy = parser.add_argument_group("noisy expert (trajectories with mistakes and the expert's recoveries)")
+    noisy.add_argument("--noise", type=float, default=0.0,
+                       help="probability that a move is replaced by a mistake (default 0: plain expert). "
+                            "Trajectories are written to <split>_noise<NOISE>.jsonl, next to the expert's ones")
+    noisy.add_argument("--invalid-share", type=float, default=0.5,
+                       help="share of the mistakes that are invalid commands (the others are valid but off-path)")
+    noisy.add_argument("--seed", type=int, default=0, help="seed of the injected mistakes")
+
+    args = parser.parse_args()
+    if not 0 <= args.noise < 1:
+        parser.error("--noise must be in [0, 1)")
+    if not 0 <= args.invalid_share <= 1:
+        parser.error("--invalid-share must be in [0, 1]")
+    return args
 
 
 if __name__ == "__main__":
@@ -158,13 +202,15 @@ if __name__ == "__main__":
     if not folder.is_dir():
         raise SystemExit(f"{folder} does not exist: generate the games first.")
 
-    existing = [str(folder / f"{split}.jsonl") for split in args.splits if (folder / f"{split}.jsonl").exists()]
+    outputs = {split: trajectories_file(folder, split, args.noise) for split in args.splits}
+    existing = [str(output) for output in outputs.values() if output.exists()]
     if existing and not args.overwrite:
         raise SystemExit(f"{', '.join(existing)} already exist: pass --overwrite to collect them again.")
 
     unwinnable = []
     for split in args.splits:
-        unwinnable += collect_split(folder / split, folder / f"{split}.jsonl", args.max_steps, args.workers)
+        unwinnable += collect_split(folder / split, outputs[split], args.max_steps, args.workers,
+                                    args.noise, args.invalid_share, args.seed)
 
     if unwinnable and (folder / "summary.json").exists():
         write_summary(args.name)

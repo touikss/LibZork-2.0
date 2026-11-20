@@ -10,17 +10,31 @@ RESULTS_FOLDER = Path("results")
 DEFAULT_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 
 
+def is_invalid(step):
+    """Action not in the admissible commands (case-insensitive, slightly overestimated)."""
+    return step["action"].lower() not in {c.lower() for c in step["admissible_commands"]}
+
+
+def rate(flags):
+    flags = list(flags)
+    return sum(flags) / len(flags) if flags else None
+
+
 def compute_metrics(trajectories):
-    steps = [step for t in trajectories for step in t["steps"]]
     won = [t for t in trajectories if t["won"]]
+    invalid = [[is_invalid(step) for step in t["steps"]] for t in trajectories]
     return {
         "games": len(trajectories),
         "completion_rate": len(won) / len(trajectories),
         "mean_moves": sum(t["moves"] for t in trajectories) / len(trajectories),
         "mean_moves_when_won": sum(t["moves"] for t in won) / len(won) if won else None,
-        "invalid_action_rate": sum(
-            s["action"].lower() not in {c.lower() for c in s["admissible_commands"]} for s in steps
-        ) / len(steps),
+        "invalid_action_rate": rate(flag for game in invalid for flag in game),
+        "invalid_action_rate_when_won": rate(
+            flag for t, game in zip(trajectories, invalid) if t["won"] for flag in game
+        ),
+        "invalid_after_invalid_rate": rate(
+            flag for game in invalid for previous, flag in zip(game, game[1:]) if previous
+        ),
     }
 
 
