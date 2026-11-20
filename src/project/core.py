@@ -1,8 +1,14 @@
 import re
 import textworld.gym as tw_gym
 import json
+from itertools import islice
 from pathlib import Path
 from textworld import EnvInfos
+from textworld.generator.game import ActionDependencyTree
+
+MAX_POLICY_LENGTH = 200
+_flatten = ActionDependencyTree.flatten
+ActionDependencyTree.flatten = lambda self: islice(_flatten(self), MAX_POLICY_LENGTH)
 
 SYSTEM_PROMPT = "You are playing a text-based adventure game. At each turn, you receive \
 the game's response and must reply with exactly one command to progress \
