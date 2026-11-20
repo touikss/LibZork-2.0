@@ -7,7 +7,7 @@ from peft import LoraConfig, TaskType
 from transformers import AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 
-from process_games import make_dataset, trajectories_file
+from process_games import DEFAULT_INVALID_SHARE, make_dataset, trajectories_file
 
 DATA_FOLDER = Path("data")
 CHECKPOINTS_FOLDER = Path("checkpoints")
@@ -45,6 +45,9 @@ def parse_args():
                       help="train on the noisy expert's trajectories, data/<dataset>/train_noise<NOISE>.jsonl "
                            "(process_games.py --noise). Validation stays on the expert's val.jsonl, so the "
                            "val losses of all runs remain comparable")
+    data.add_argument("--invalid-share", type=float, default=DEFAULT_INVALID_SHARE,
+                      help="with --noise: share of invalid mistakes the trajectories were collected with "
+                           "(process_games.py --invalid-share), which selects the file, e.g. train_noise0.2_invalid1.jsonl")
 
     lora = parser.add_argument_group("LoRA")
     lora.add_argument("--lora-r", type=int, default=8, help="rank")
@@ -75,11 +78,12 @@ def parse_args():
     return args
 
 
-def load_examples(datasets, split, max_turns, max_games=None, tokenizer=None, noise=0.0):
+def load_examples(datasets, split, max_turns, max_games=None, tokenizer=None, noise=0.0,
+                  invalid_share=DEFAULT_INVALID_SHARE):
     """Examples of `split` for every dataset: per game with `tokenizer`, the noisy expert's with `noise`."""
     parts = []
     for dataset in datasets:
-        jsonl_file = trajectories_file(DATA_FOLDER / dataset, split, noise)
+        jsonl_file = trajectories_file(DATA_FOLDER / dataset, split, noise, invalid_share)
         part = make_dataset(jsonl_file, max_turns, max_games=max_games, tokenizer=tokenizer)
         print(f"  {jsonl_file}: {len(part)} examples")
         parts.append(part)
@@ -94,15 +98,17 @@ if __name__ == "__main__":
     if run_folder.exists() and any(run_folder.iterdir()) and not args.overwrite:
         raise SystemExit(f"{run_folder} already exists: choose another --run-name or pass --overwrite.")
 
-    files = [trajectories_file(DATA_FOLDER / dataset, split, args.noise if split == "train" else 0.0)
+    files = [trajectories_file(DATA_FOLDER / dataset, split, args.noise if split == "train" else 0.0, args.invalid_share)
              for dataset in args.datasets for split in ("train", "val")]
     missing = [str(f) for f in files if not f.exists()]
     if missing:
         raise SystemExit(f"Missing trajectories: {', '.join(missing)}. Run process_games.py on these datasets first"
-                         + (f" (with --splits train --noise {args.noise:g} for the noisy ones)." if args.noise else "."))
+                         + (f" (with --splits train --noise {args.noise:g} --invalid-share {args.invalid_share:g} "
+                            "for the noisy ones)." if args.noise else "."))
 
     tokenizer = AutoTokenizer.from_pretrained(args.model) if args.examples == "game" else None
-    train_dataset = load_examples(args.datasets, "train", args.max_turns, args.train_games, tokenizer, args.noise)
+    train_dataset = load_examples(args.datasets, "train", args.max_turns, args.train_games, tokenizer, args.noise,
+                                  args.invalid_share)
     val_dataset = load_examples(args.datasets, "val", args.max_turns, tokenizer=tokenizer)
     print(f"{len(train_dataset)} training examples, {len(val_dataset)} validation examples")
 

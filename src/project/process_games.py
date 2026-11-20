@@ -20,12 +20,18 @@ def game_metadata(game_file):
         return json.load(f)["metadata"]
 
 
-def trajectories_file(folder, split, noise=0.0):
-    """data/<name>/<split>.jsonl for the expert, <split>_noise<epsilon>.jsonl for the noisy expert."""
-    return Path(folder) / (f"{split}_noise{noise:g}.jsonl" if noise else f"{split}.jsonl")
+DEFAULT_INVALID_SHARE = 0.5
 
 
-def collect_game(game_file, max_steps=50, noise=0.0, invalid_share=0.5, seed=0):
+def trajectories_file(folder, split, noise=0.0, invalid_share=DEFAULT_INVALID_SHARE):
+    """data/<name>/<split>.jsonl, or <split>_noise<epsilon>[_invalid<share>].jsonl for the noisy expert."""
+    if not noise:
+        return Path(folder) / f"{split}.jsonl"
+    suffix = f"_invalid{invalid_share:g}" if invalid_share != DEFAULT_INVALID_SHARE else ""
+    return Path(folder) / f"{split}_noise{noise:g}{suffix}.jsonl"
+
+
+def collect_game(game_file, max_steps=50, noise=0.0, invalid_share=DEFAULT_INVALID_SHARE, seed=0):
     """Play a game with the expert (noisy if `noise` > 0). Steps flagged `noise` are injected mistakes."""
     metadata = game_metadata(game_file)
     game_id = Path(game_file).stem
@@ -49,7 +55,8 @@ def set_aside(games_folder, game_id):
         f.replace(destination / f.name)
 
 
-def collect_split(games_folder, output_file, max_steps=50, workers=None, noise=0.0, invalid_share=0.5, seed=0):
+def collect_split(games_folder, output_file, max_steps=50, workers=None, noise=0.0,
+                  invalid_share=DEFAULT_INVALID_SHARE, seed=0):
     """Play every game of `games_folder` with the expert and write one trajectory per line.
 
     The games the expert cannot win are moved out of the split and their ids returned (with `noise`: only skipped).
@@ -184,8 +191,9 @@ def parse_args():
     noisy.add_argument("--noise", type=float, default=0.0,
                        help="probability that a move is replaced by a mistake (default 0: plain expert). "
                             "Trajectories are written to <split>_noise<NOISE>.jsonl, next to the expert's ones")
-    noisy.add_argument("--invalid-share", type=float, default=0.5,
-                       help="share of the mistakes that are invalid commands (the others are valid but off-path)")
+    noisy.add_argument("--invalid-share", type=float, default=DEFAULT_INVALID_SHARE,
+                       help="share of the mistakes that are invalid commands (the others are valid but off-path). "
+                            "Another value than the default is added to the file name: <split>_noise0.2_invalid1.jsonl")
     noisy.add_argument("--seed", type=int, default=0, help="seed of the injected mistakes")
 
     args = parser.parse_args()
@@ -202,7 +210,7 @@ if __name__ == "__main__":
     if not folder.is_dir():
         raise SystemExit(f"{folder} does not exist: generate the games first.")
 
-    outputs = {split: trajectories_file(folder, split, args.noise) for split in args.splits}
+    outputs = {split: trajectories_file(folder, split, args.noise, args.invalid_share) for split in args.splits}
     existing = [str(output) for output in outputs.values() if output.exists()]
     if existing and not args.overwrite:
         raise SystemExit(f"{', '.join(existing)} already exist: pass --overwrite to collect them again.")
