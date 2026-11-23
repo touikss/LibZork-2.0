@@ -127,8 +127,8 @@ class LLMPolicy:
             max_new_tokens=self.max_new_tokens,
             do_sample=sample,
             temperature=self.temperature if sample else None,
-            top_p=None,
-            top_k=None,
+            top_p=1.0 if sample else None,
+            top_k=0 if sample else None,
             repetition_penalty=1.0,
             pad_token_id=pad_id,
         )

@@ -4,11 +4,57 @@ import json
 from itertools import islice
 from pathlib import Path
 from textworld import EnvInfos
-from textworld.generator.game import ActionDependencyTree
+from textworld.generator.dependency_tree import DependencyTree
+from textworld.generator.game import ActionDependencyTree, EventProgression
 
 MAX_POLICY_LENGTH = 200
 _flatten = ActionDependencyTree.flatten
 ActionDependencyTree.flatten = lambda self: islice(_flatten(self), MAX_POLICY_LENGTH)
+
+
+MAX_TREE_OPERATIONS = 100_000
+
+
+class PolicyTooComplex(Exception):
+    """A dependency tree of TextWorld exceeded MAX_TREE_OPERATIONS."""
+
+
+_tree_operations = 0
+_node_push = DependencyTree._Node.push
+_tree_push = DependencyTree.push
+
+
+def _bounded_node_push(self, node):
+    global _tree_operations
+    _tree_operations += 1
+    if _tree_operations > MAX_TREE_OPERATIONS:
+        raise PolicyTooComplex()
+    return _node_push(self, node)
+
+
+def _bounded_tree_push(self, value, allow_multi_root=False):
+    global _tree_operations
+    _tree_operations = 0
+    return _tree_push(self, value, allow_multi_root)
+
+
+DependencyTree._Node.push = _bounded_node_push
+DependencyTree.push = _bounded_tree_push
+
+_compress_policy = EventProgression.compress_policy
+
+
+def _safe_compress_policy(self, state):
+    """Without compression when a candidate tree is too big: the policy stays valid, only maybe not the shortest."""
+    tree, policy = self._tree, self._policy
+    try:
+        return _compress_policy(self, state)
+    except PolicyTooComplex:
+        self._tree, self._policy = tree, policy
+        return False
+
+
+EventProgression.compress_policy = _safe_compress_policy
 
 SYSTEM_PROMPT = "You are playing a text-based adventure game. At each turn, you receive \
 the game's response and must reply with exactly one command to progress \
@@ -21,7 +67,7 @@ REQUEST_INFOS = EnvInfos(
     description=True,
     facts=True,
     feedback=True,
-    intermediate_reward=True,
+    intermediate_reward=False,
     inventory=True,
     last_action=True,
     last_command=True,
@@ -83,7 +129,14 @@ class GameSession:
             "action": action,
         }
 
-        ob, score, done, self.infos = self.env.step(action)
+        try:
+            ob, score, done, self.infos = self.env.step(action)
+        except PolicyTooComplex:
+            step["score"] = self.infos.get("score", 0)
+            self.trajectory["steps"].append(step)
+            self.trajectory["aborted"] = True
+            self.done = True
+            return
         step["score"] = score
         self.trajectory["steps"].append(step)
 
@@ -99,6 +152,7 @@ class GameSession:
         self.trajectory["won"] = self.infos["won"]
         self.trajectory["lost"] = self.infos["lost"]
         self.trajectory["moves"] = len(self.trajectory["steps"])
+        self.trajectory["final_policy_length"] = len(self.infos["policy_commands"])
         return self.trajectory
 
 

@@ -1,0 +1,74 @@
+#-------------------------------------------------------------------------------
+# Novel vocabulary for the "house" grammar of TextWorld (generate_games.py --vocabulary novel)
+#
+# Same format as TextWorld's house_obj.twg: each rule below replaces the rule of the same name,
+# so the games keep the house theme (descriptions, instructions) but rooms, containers,
+# supporters, objects, food and the prefixes of matching keys use words that never appear
+# in the original grammar, hence in no game generated with it.
+# Doors and keys keep their nouns (door, gate, key, latchkey...): only their prefixes change.
+#-------------------------------------------------------------------------------
+
+# Rooms
+(r)_noun:lavatory;storeroom;galley;den;atelier;loft;bakehouse;nursery
+clean_(r)_noun_type_1:lavatory;powder room;privy
+clean_(r)_noun_type_2:wash house;drying room;linen room
+clean_(r)_noun_type_3:bathhouse;wet room
+clean_(r)_noun_type_4:hammam;spa room
+storage_(r)_noun:loft;storeroom;depot;stockroom;crawlspace;granary;shed;archive room
+cook_(r)_noun:galley;bakehouse;buttery;refectory;brewhouse;smokehouse;tearoom
+rest_(r)_noun_type_1:dormitory;nursery;guest room
+rest_(r)_noun_type_2:den;sunroom;conservatory;ballroom;library;music room
+work_(r)_noun:atelier;laboratory;drafting room;newsroom;darkroom
+
+# Containers
+(c)_noun:strongbox;hamper;footlocker;casket
+clean_(c)_noun_type_1:hamper;tub;bin;canister;pail;caddy
+clean_(c)_noun_type_2:wardrobe;armoire;linen press
+storage_(c)_noun:footlocker;strongbox;barrel;bin;hamper;canister;satchel;knapsack;duffel;tote;cask
+cook_(c)_noun:icebox;larder;breadbox;cooler;tin;jar
+rest_(c)_noun:wardrobe;armoire;hamper;casket;strongbox;footlocker;knapsack;satchel;tote;valise
+work_(c)_noun:briefcase;attache;satchel;strongbox;tin;canister;valise;tote;hamper;footlocker;knapsack;cask
+
+# Supporters
+(s)_noun:ledge;trestle;plinth;sideboard
+clean_(s)_noun:ledge;sideboard;trestle;vanity;stool;tray
+storage_(s)_noun:ledge;trestle;sideboard;plinth;sawhorse;pallet
+cook_(s)_noun:sideboard;trestle;tray;skillet;wok;griddle;trivet;stool;ledge;salver;tureen
+rest_(s)_noun:daybed;sofa;divan;ottoman;futon;hammock;sideboard;nightstand;settee;loveseat;stool;footstool
+work_(s)_noun:lectern;easel;stool;sideboard;ledge;trestle;plinth;podium
+
+# Objects
+(o)_noun:crayon;quill
+clean_(o)_noun_type_1:duster;squeegee;scrubber;dustpan
+clean_(o)_noun_type_2:washcloth;loofah
+clean_(o)_noun_type_3:bathrobe;slipper;hairbrush;comb;razor;flannel;loofah;squeegee
+storage_(o)_noun_type_1:jacket;mitten;boot;beret;bonnet;poncho;sandal;sweater;waistcoat
+storage_(o)_noun_type_2:lantern;umbrella;flashlight;tennis racket;kite;skateboard;yo-yo;hula hoop
+storage_(o)_noun_type_4:beetle;caterpillar;moth;cricket;ladybird;dragonfly;grasshopper
+cook_(o)_noun_type_1:chopsticks;cleaver;spatula;tongs;peeler
+cook_(o)_noun_type_2:oven mitt;colander;grater;toaster;rolling pin;sieve
+cook_(o)_noun_type_3:goblet;tumbler;saucer;ramekin;flask
+rest_(o)_noun_type_1:radio;camera;projector;gramophone
+rest_(o)_noun_type_2:radio;joystick;vinyl record;cassette;candle;camera;accordion
+rest_(o)_noun_type_3:quilt;duvet;bolster;cactus;fern
+rest_(o)_noun_type_5:almanac;diary;atlas;journal;magazine
+work_(o)_noun_type_1:crayon;quill;eraser;ruler;notepad;thumb drive;postcard;planner
+work_(o)_noun_type_2:scanner;webcam;microphone;calculator;router;fax machine
+work_(o)_noun_type_3:wall map;wall chart;year planner;moon chart
+work_(o)_noun_type_4:hole punch;paperclip;envelope;clipboard;notebook;ledger
+
+# Food
+(f)_noun_fruit:mango;papaya;fig;plum;apricot;lychee;guava;nectarine;persimmon;#fruit#;#berry#berry
+(f)_noun_vegetable:zucchini;eggplant;radish;turnip;leek;spinach;asparagus;artichoke;beetroot;parsnip
+(f)_noun_grain:bagel;muffin;croissant;tortilla
+(f)_noun_protein:tofu;almond;pistachio;hazelnut;omelette;meatball
+(f)_noun_dairy:wedge of cheese;pot of yogurt
+fruit:tangerine;clementine;kumquat
+berry:mul;cloud;salmon;dew;bil;bar;thimble;wine
+candy:lollipop;marshmallow;toffee;caramel;truffle
+
+# Prefixes shared by a key and the door or container it opens
+brandname:Rolex;Nordic;Victorian;Zephyr;Orion
+shape:hexagonal;oval;triangular;octagonal;conical
+colour:crimson;magenta;indigo;scarlet;turquoise;amber;periwinkle;maroon;beige;ivory;olive
+key_metal:tarnished;gilded;engraved;dented;burnished;oxidized
