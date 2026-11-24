@@ -135,7 +135,7 @@ class LLMPolicy:
         return self.tokenizer.batch_decode(generated[:, length:], skip_special_tokens=True)
 
 
-def load_llm_policy(model_name, adapter_path=None, max_turns=None, max_batch_tokens=16384):
+def load_llm_policy(model_name, adapter_path=None, max_turns=None, max_batch_tokens=16384, temperature=0.0):
     """Base model if `adapter_path` is None, otherwise base model + LoRA adapter."""
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -144,4 +144,4 @@ def load_llm_policy(model_name, adapter_path=None, max_turns=None, max_batch_tok
     model = AutoModelForCausalLM.from_pretrained(model_name, dtype="auto", device_map="auto")
     if adapter_path is not None:
         model = PeftModel.from_pretrained(model, adapter_path)
-    return LLMPolicy(model, tokenizer, max_turns=max_turns, max_batch_tokens=max_batch_tokens)
+    return LLMPolicy(model, tokenizer, max_turns=max_turns, max_batch_tokens=max_batch_tokens, temperature=temperature)

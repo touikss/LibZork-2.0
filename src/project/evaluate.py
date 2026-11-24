@@ -71,7 +71,8 @@ def parse_args():
     parser.add_argument("--max-steps", type=int, default=50, help="maximum number of moves per game")
     parser.add_argument("--run-name", default=None,
                         help="name of the result files in results/<dataset>/ (default: the policy)")
-    parser.add_argument("--seed", type=int, default=0, help="seed of the random policy")
+    parser.add_argument("--seed", type=int, default=0,
+                        help="seed of the random policy, and of the sampling of the LLM with --temperature > 0")
     parser.add_argument("--overwrite", action="store_true", help="allow replacing existing result files")
 
     llm = parser.add_argument_group("LLM policies (base, finetuned)")
@@ -85,8 +86,16 @@ def parse_args():
                      help="number of games played at the same time (lower it if the GPU runs out of memory)")
     llm.add_argument("--max-turns", type=int, default=None,
                      help="K: number of past turns kept in the prompt (default: all), same value as at training")
+    llm.add_argument("--temperature", type=float, default=0.0,
+                     help="0 (default): greedy, always the most likely command. > 0: the commands are sampled, "
+                          "which can get the model out of a loop: in a deterministic game, a greedy policy that "
+                          "comes back to a same situation tends to replay the same commands")
 
     args = parser.parse_args()
+    if args.temperature < 0:
+        parser.error("--temperature must be >= 0")
+    if args.temperature > 0 and args.policy not in ("base", "finetuned"):
+        parser.error("--temperature is only used by the LLM policies (base, finetuned)")
     if args.policy == "finetuned" and args.adapter is None:
         parser.error("the finetuned policy needs --adapter")
     if args.policy != "finetuned" and args.adapter is not None:
@@ -119,7 +128,10 @@ if __name__ == "__main__":
     else:
         if args.model is None:
             args.model = adapter_base_model(args.adapter) if args.adapter else DEFAULT_MODEL
-        policy = load_llm_policy(args.model, args.adapter, args.max_turns, args.max_batch_tokens)
+        policy = load_llm_policy(args.model, args.adapter, args.max_turns, args.max_batch_tokens, args.temperature)
+        if args.temperature > 0:
+            import torch
+            torch.manual_seed(args.seed)
 
     batch_size = args.batch_size if args.policy in ("base", "finetuned") else 1
     metrics = evaluate(game_files, policy, trajectories_file, args.max_steps, batch_size)

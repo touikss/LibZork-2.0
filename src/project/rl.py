@@ -184,6 +184,29 @@ def load_model(model_name, adapter_path):
     return model, tokenizer
 
 
+def resolve_resume(parser, args, default_iterations):
+    """With --resume: the settings of the run (only --iterations may change). Without: check the required arguments."""
+    if args.resume:
+        if args.overwrite:
+            parser.error("--resume and --overwrite cannot be used together")
+        given = [action.option_strings[0] if action.option_strings else action.dest for action in parser._actions
+                 if action.dest not in ("help", "resume", "iterations")
+                 and getattr(args, action.dest) != action.default]
+        if given:
+            parser.error(f"--resume takes the settings of the run, only --iterations can be given: remove {given}")
+        config_file = CHECKPOINTS_FOLDER / args.resume / "run_config.json"
+        if not config_file.exists():
+            parser.error(f"{config_file} does not exist: no run to resume")
+        name, iterations = args.resume, args.iterations
+        vars(args).update(json.loads(config_file.read_text()))
+        args.run_name, args.resume, args.overwrite = name, name, False
+        args.iterations = iterations or args.iterations
+    else:
+        if not args.datasets or not args.run_name:
+            parser.error("the datasets and --run-name are required (or --resume <run-name>)")
+        args.iterations = args.iterations or default_iterations
+
+
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Train an adapter by reinforcement learning on its own games (GRPO-style policy gradient).")
@@ -234,25 +257,7 @@ def parse_args():
     validation.add_argument("--val-games", type=int, default=25, help="first N val games of each dataset")
 
     args = parser.parse_args()
-    if args.resume:
-        if args.overwrite:
-            parser.error("--resume and --overwrite cannot be used together")
-        given = [action.option_strings[0] if action.option_strings else action.dest for action in parser._actions
-                 if action.dest not in ("help", "resume", "iterations")
-                 and getattr(args, action.dest) != action.default]
-        if given:
-            parser.error(f"--resume takes the settings of the run, only --iterations can be given: remove {given}")
-        config_file = CHECKPOINTS_FOLDER / args.resume / "run_config.json"
-        if not config_file.exists():
-            parser.error(f"{config_file} does not exist: no run to resume")
-        name, iterations = args.resume, args.iterations
-        vars(args).update(json.loads(config_file.read_text()))
-        args.run_name, args.resume, args.overwrite = name, name, False
-        args.iterations = iterations or args.iterations
-    else:
-        if not args.datasets or not args.run_name:
-            parser.error("the datasets and --run-name are required (or --resume <run-name>)")
-        args.iterations = args.iterations or DEFAULT_ITERATIONS
+    resolve_resume(parser, args, DEFAULT_ITERATIONS)
     if args.temperature <= 0:
         parser.error("--temperature must be > 0: the attempts of a group must differ")
     if args.group_size < 2:
