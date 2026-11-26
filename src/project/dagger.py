@@ -3,6 +3,7 @@
 Each iteration plays `--games` training games greedily, then trains with cross-entropy on the expert's commands,
 on these games plus `--replay` games of the buffer (expert trajectories and earlier rollouts). A game gives one
 sequence for the moves that matched the expert, plus one example per corrected move (at most `--max-corrections`).
+With `--progress-agrees`, the moves that made progress count as matching and only the others are corrected.
 """
 
 import argparse
@@ -44,11 +45,29 @@ def correction_example(prompt, command, tokenizer):
     return {"input_ids": input_ids, "labels": [-100] * len(prompt_ids) + input_ids[len(prompt_ids):]}
 
 
-def game_examples(trajectory, tokenizer, max_corrections, rng):
-    """Examples of a played game (one sequence + one per correction) and the number of corrections."""
+def made_progress(trajectory, k):
+    """Whether move k brought the game closer to the win: it won, or fewer commands are left in the expert's plan."""
+    steps = trajectory["steps"]
+    if k == len(steps) - 1 and trajectory.get("won"):
+        return True
+    before = steps[k].get("policy_commands")
+    after = steps[k + 1].get("policy_commands") if k + 1 < len(steps) else None
+    after_length = len(after) if after is not None else trajectory.get("final_policy_length")
+    return bool(before) and bool(after_length) and after_length < len(before)
+
+
+def game_examples(trajectory, tokenizer, max_corrections, rng, progress_agrees=False):
+    """Examples of a played game (one sequence + one per correction) and the number of corrections.
+
+    With `progress_agrees`, a move that made progress counts as agreeing with the expert even if it is not the
+    expert's command: it is learned as is and never corrected (the expert's plan is not always the shortest).
+    """
     steps = trajectory["steps"]
     labels = [expert_label(step) for step in steps]
-    agrees = [label is not None and step["action"] == label for step, label in zip(steps, labels)]
+    agrees = [
+        label is not None and (step["action"] == label or (progress_agrees and made_progress(trajectory, k)))
+        for k, (step, label) in enumerate(zip(steps, labels))
+    ]
     examples = []
 
     if any(agrees):
@@ -107,8 +126,14 @@ def expert_trajectories(datasets):
         if not jsonl_file.exists():
             raise SystemExit(f"{jsonl_file} does not exist: run process_games.py {dataset} first, "
                              "or pass --no-expert-data.")
-        trajectories += [t for t in load_trajectories(jsonl_file) if t["won"]]
+        trajectories += [light(t) for t in load_trajectories(jsonl_file) if t["won"]]
     return trajectories
+
+
+def light(trajectory):
+    """The trajectory without the fields training never reads (admissible commands, ...), to save memory."""
+    keep = ("description", "inventory", "feedback", "action", "policy_commands", "noise")
+    return {**trajectory, "steps": [{key: step[key] for key in keep if key in step} for step in trajectory["steps"]]}
 
 
 def parse_args():
@@ -142,6 +167,13 @@ def parse_args():
                       help="games of the previous iterations (and of the expert) trained on again at each iteration")
     data.add_argument("--no-expert-data", action="store_true",
                       help="do not start the buffer with the expert's trajectories (data/<dataset>/train.jsonl)")
+    data.add_argument("--replay-datasets", nargs="+", default=[], metavar="dataset",
+                      help="expert trajectories of these datasets are added to the buffer too (e.g. the datasets "
+                           "the adapter was trained on, so that it keeps what it learned)")
+    data.add_argument("--progress-agrees", action="store_true",
+                      help="a move of the model that made progress (fewer commands left in the expert's plan, or "
+                           "the win) is learned as is instead of being corrected: only the moves that did not "
+                           "progress (invalid, loops, detours) get the expert's command")
     data.add_argument("--max-corrections", type=int, default=8,
                       help="maximum number of corrected moves per game, drawn at random (each one is an example "
                            "of its own, with the whole history)")
@@ -160,6 +192,8 @@ def parse_args():
                             help="evaluate on val and save the adapter every N iterations (and before training)")
     validation.add_argument("--val-games", type=int, default=None,
                             help="first N val games of each dataset (default: all)")
+    validation.add_argument("--val-datasets", nargs="+", default=None, metavar="dataset",
+                            help="validate on the val games of these datasets (default: the training datasets)")
 
     args = parser.parse_args()
     resolve_resume(parser, args, DEFAULT_ITERATIONS)
@@ -191,10 +225,11 @@ if __name__ == "__main__":
         raise SystemExit(f"{run_folder} already exists: choose another --run-name, pass --overwrite, "
                          f"or --resume {args.run_name} to continue it.")
     train_files = game_files(args.datasets, "train")
-    val_files = game_files(args.datasets, "val", args.val_games)
+    val_files = game_files(args.val_datasets or args.datasets, "val", args.val_games)
     if len(train_files) < args.games:
         raise SystemExit(f"Only {len(train_files)} training games in {', '.join(args.datasets)}.")
     buffer = [] if args.no_expert_data else expert_trajectories(args.datasets)
+    buffer += expert_trajectories(args.replay_datasets)
 
     args.model = args.model or adapter_base_model(args.adapter)
     model, tokenizer = load_model(args.model, checkpoint[0] if checkpoint else args.adapter)
@@ -262,7 +297,8 @@ if __name__ == "__main__":
         for chunk in range(math.ceil(len(batch) / args.batch_games)):
             examples = []
             for trajectory in batch[chunk * args.batch_games:(chunk + 1) * args.batch_games]:
-                game, corrections = game_examples(trajectory, tokenizer, args.max_corrections, rng)
+                game, corrections = game_examples(trajectory, tokenizer, args.max_corrections, rng,
+                                                  args.progress_agrees)
                 examples += game
                 corrections_count += corrections
             examples_count += len(examples)
