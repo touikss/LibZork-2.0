@@ -1,0 +1,93 @@
+# Fine-tuner un petit modèle de langage pour jouer à TextWorld
+
+Projet EPITA ING3, cours de RL. On fine-tune Qwen2.5-0.5B-Instruct avec LoRA pour jouer à des jeux textuels générés par TextWorld. Le modèle ne voit que le texte du jeu, avec l'objectif et l'inventaire, et répond par une commande à chaque tour.
+
+## Installation
+
+```bash
+uv sync
+```
+
+Tous les scripts se lancent depuis la racine du projet. Ils lisent les jeux dans `data/`, écrivent les modèles dans `checkpoints/<run>/` et les résultats dans `results/<dataset>/`. Aucun script n'écrase une sortie existante : il s'arrête, sauf avec `--overwrite`.
+
+## Code (`src/project/`)
+
+| Fichier | Rôle |
+|---|---|
+| `core.py` | Boucle de jeu, format des prompts (fixé, identique en collecte, entraînement et évaluation), correctifs de TextWorld |
+| `generate_games.py` | Génère les jeux train / val / test d'un dataset, avec des graines disjointes et un résumé dans `data/<dataset>/summary.json` |
+| `generate_breadth.py` | Idem pour les grands mondes, en abandonnant les graines trop lentes (nécessaire avec les sous-quêtes combinées) |
+| `process_games.py` | Fait jouer l'expert (la politique gagnante la plus courte de TextWorld) et sauve les trajectoires. Les jeux impossibles à gagner sont écartés |
+| `train.py` | Behavior cloning : LoRA, cross-entropy sur les seules actions, prompt masqué |
+| `evaluate.py` | Joue les jeux d'un split et calcule le taux de complétion, le nombre moyen de coups et le taux d'actions invalides |
+| `policies.py` | Politiques : aléatoire, expert, expert bruité, LLM (génération par lots) |
+| `rl.py` | GRPO avec reward shaping (pénalités par coup et par action invalide, bonus de progression) |
+| `dagger.py` | DAgger : le modèle joue, l'expert étiquette les états atteints |
+
+`experiments/` contient les scripts qui ont produit les modèles `p*` et `n*`, et `experiments/README.md` explique chaque expérience.
+
+## Reproduire
+
+**1. Données.** Les graines et paramètres de chaque dataset sont dans `data/<dataset>/summary.json`.
+
+```bash
+# niveau 1 : petits mondes (5 pièces, quêtes de 1 à 10 actions)
+python src/project/generate_games.py custom --name small-linear-brief --goal brief --world-size 5 --nb-objects 10 \
+    --quest-min-length 1 --quest-max-length 10 --first-seed 483334 --test-first-seed 900000
+# niveau 2 : grands mondes (8 pièces, 20 objets, quêtes de 10 à 15 actions)
+python src/project/generate_games.py custom --name large-linear-brief --goal brief --world-size 8 --nb-objects 20 \
+    --quest-min-length 10 --quest-max-length 15 --first-seed 437337 --test-first-seed 910000
+# test seulement, avec des noms inédits (vocabulaire absent de l'entraînement)
+python src/project/generate_games.py custom --name large-linear-brief-novel --goal brief --world-size 8 --nb-objects 20 \
+    --quest-min-length 10 --quest-max-length 15 --vocabulary novel --train 0 --val 0 --test 100 \
+    --first-seed 910000 --test-first-seed 910000
+# niveau 2 : sous-quêtes combinées (voir experiments/night_cpu.sh et day_cpu.sh pour les autres)
+python src/project/generate_breadth.py large-subquests-brief --goal brief --breadth 2 \
+    --first-seed 700000 --test-first-seed 930000 --val 55 --test 115
+
+python src/project/process_games.py large-linear-brief     # trajectoires de l'expert
+```
+
+Les versions `detailed` utilisent `--goal detailed`, avec les graines de leur `summary.json`.
+
+**2. Modèle final (bc-final-6ep)** : behavior cloning, 6 epochs, sur 10 datasets (environ 5 000 jeux, linéaires et à sous-quêtes, objectif bref et détaillé).
+
+```bash
+python src/project/train.py large-linear-detailed large-linear-brief large-subquests-detailed large-subquests-brief large-linear-detailed-extra1 large-linear-brief-extra1 \
+    large-linear-detailed-extra2 large-linear-brief-extra2 large-subquests-detailed-extra1 large-subquests-brief-extra1 \
+    --run-name bc-final-6ep --examples game --epochs 6 --eval-steps 320
+```
+
+Les réglages par défaut sont LoRA r=8 et alpha=32 sur toutes les couches linéaires, avec lr 2e-4 et un lot effectif de 8. Avec `--examples game`, chaque partie forme une séquence, où seules les actions de l'expert comptent dans la perte.
+
+**3. Évaluation**
+
+```bash
+python src/project/evaluate.py large-linear-brief finetuned --adapter checkpoints/bc-final-6ep/final \
+    --run-name bc-final-6ep --split test --max-steps 35
+python src/project/evaluate.py large-linear-brief random --max-steps 35     # baseline
+```
+
+**4. Techniques avancées**
+
+```bash
+# RL (GRPO) avec bonus de progression (rl-progress-large-brief), depuis bc-large-1ep
+python src/project/rl.py large-linear-brief --run-name rl-progress-large-brief --adapter checkpoints/bc-large-1ep/final \
+    --iterations 70 --progress-weight 0.5 --val-games 49
+# DAgger depuis bc-final-6ep, sur des jeux qu'il n'a jamais vus (dagger-final)
+python src/project/dagger.py large-subquests-brief-dagger large-linear-brief-dagger --run-name dagger-final \
+    --adapter checkpoints/bc-final-6ep/final --iterations 20 --eval-every 5
+```
+
+## Résultats du modèle final
+
+Taux de complétion sur des jeux jamais vus, limités à 35 coups (25 pour small) :
+
+| Jeux | Aléatoire | Modèle de base | bc-final-6ep |
+|---|---|---|---|
+| large-linear-brief (val + test, 148 jeux) | 2 % (test) | 0 % (test) | 85,1 % |
+| large-linear-detailed | | | 100 % |
+| sous-quêtes, objectif bref | 0 % | | 51,4 % |
+| sous-quêtes, objectif détaillé | 0 % | | 100 % |
+| large-linear-brief, noms inédits | | | 59,6 % |
+| small-linear-brief | 24,2 % | 0 % | 90,9 % |
