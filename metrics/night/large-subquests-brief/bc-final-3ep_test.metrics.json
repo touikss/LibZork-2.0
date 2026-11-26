@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "large-subquests-brief",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 35,
+    "run_name": "bc-final-3ep",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/bc-final-6ep/checkpoint-1860",
+    "max_batch_tokens": 16384,
+    "batch_size": 8,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 111,
+    "completion_rate": 0.5225225225225225,
+    "mean_moves": 23.63063063063063,
+    "mean_moves_when_won": 13.241379310344827,
+    "invalid_action_rate": 0.3770491803278688,
+    "invalid_action_rate_when_won": 0.0546875,
+    "invalid_after_invalid_rate": 0.8394543546694648
+  }
+}

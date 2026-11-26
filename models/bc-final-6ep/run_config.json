@@ -1,0 +1,33 @@
+{
+  "datasets": [
+    "large-linear-detailed",
+    "large-linear-brief",
+    "large-subquests-detailed",
+    "large-subquests-brief",
+    "large-linear-detailed-extra1",
+    "large-linear-brief-extra1",
+    "large-linear-detailed-extra2",
+    "large-linear-brief-extra2",
+    "large-subquests-detailed-extra1",
+    "large-subquests-brief-extra1"
+  ],
+  "run_name": "bc-final-6ep",
+  "overwrite": false,
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "seed": 42,
+  "max_turns": null,
+  "examples": "game",
+  "train_games": null,
+  "noise": 0.0,
+  "invalid_share": 0.5,
+  "lora_r": 8,
+  "lora_alpha": 32,
+  "lora_dropout": 0.1,
+  "lora_targets": "all",
+  "epochs": 6.0,
+  "lr": 0.0002,
+  "batch_size": 1,
+  "grad_accum": 8,
+  "max_length": 8000,
+  "eval_steps": 320
+}

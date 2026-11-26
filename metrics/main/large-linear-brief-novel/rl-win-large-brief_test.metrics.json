@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "dataset": "large-linear-brief-novel",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 35,
+    "run_name": "rl-win-large-brief",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/rl-win-large-brief/iteration-0030",
+    "max_batch_tokens": 16384,
+    "batch_size": 8,
+    "max_turns": null
+  },
+  "metrics": {
+    "games": 99,
+    "completion_rate": 0.29292929292929293,
+    "mean_moves": 29.454545454545453,
+    "mean_moves_when_won": 16.06896551724138,
+    "invalid_action_rate": 0.41426611796982166,
+    "invalid_action_rate_when_won": 0.24034334763948498,
+    "invalid_after_invalid_rate": 0.786142001710864
+  }
+}

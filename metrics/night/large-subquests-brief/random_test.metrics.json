@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "large-subquests-brief",
+    "policy": "random",
+    "split": "test",
+    "limit": null,
+    "max_steps": 35,
+    "run_name": "random",
+    "seed": 0,
+    "overwrite": false,
+    "model": null,
+    "adapter": null,
+    "max_batch_tokens": 16384,
+    "batch_size": 8,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 111,
+    "completion_rate": 0.0,
+    "mean_moves": 35.0,
+    "mean_moves_when_won": null,
+    "invalid_action_rate": 0.0,
+    "invalid_action_rate_when_won": null,
+    "invalid_after_invalid_rate": null
+  }
+}

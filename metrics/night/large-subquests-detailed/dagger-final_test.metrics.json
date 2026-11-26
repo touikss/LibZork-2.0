@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "large-subquests-detailed",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 35,
+    "run_name": "dagger-final",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/dagger-final/final",
+    "max_batch_tokens": 16384,
+    "batch_size": 8,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 111,
+    "completion_rate": 0.9819819819819819,
+    "mean_moves": 13.216216216216216,
+    "mean_moves_when_won": 12.81651376146789,
+    "invalid_action_rate": 0.012269938650306749,
+    "invalid_action_rate_when_won": 0.0021474588403722263,
+    "invalid_after_invalid_rate": 0.4444444444444444
+  }
+}

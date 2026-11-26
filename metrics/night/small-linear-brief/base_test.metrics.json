@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "small-linear-brief",
+    "policy": "base",
+    "split": "test",
+    "limit": null,
+    "max_steps": 25,
+    "run_name": "base",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": null,
+    "max_batch_tokens": 16384,
+    "batch_size": 8,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 99,
+    "completion_rate": 0.0,
+    "mean_moves": 25.0,
+    "mean_moves_when_won": null,
+    "invalid_action_rate": 0.41535353535353536,
+    "invalid_action_rate_when_won": null,
+    "invalid_after_invalid_rate": 0.8326612903225806
+  }
+}

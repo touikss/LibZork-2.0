@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "dataset": "small-linear-detailed-novel",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 20,
+    "run_name": "bc-small-brief-1ep",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/bc-small-brief-1ep/final",
+    "max_batch_tokens": 16384,
+    "batch_size": 8,
+    "max_turns": null
+  },
+  "metrics": {
+    "games": 99,
+    "completion_rate": 0.5454545454545454,
+    "mean_moves": 11.05050505050505,
+    "mean_moves_when_won": 3.5925925925925926,
+    "invalid_action_rate": 0.26416819012797077,
+    "invalid_action_rate_when_won": 0.05670103092783505,
+    "invalid_after_invalid_rate": 0.6616541353383458
+  }
+}

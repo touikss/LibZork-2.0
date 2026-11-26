@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "dataset": "large-linear-brief",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 35,
+    "run_name": "rl-progress-large-brief",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/rl-progress-large-brief/final",
+    "max_batch_tokens": 16384,
+    "batch_size": 8,
+    "max_turns": null
+  },
+  "metrics": {
+    "games": 99,
+    "completion_rate": 0.48484848484848486,
+    "mean_moves": 24.767676767676768,
+    "mean_moves_when_won": 13.895833333333334,
+    "invalid_action_rate": 0.38580750407830344,
+    "invalid_action_rate_when_won": 0.20839580209895053,
+    "invalid_after_invalid_rate": 0.6986899563318777
+  }
+}

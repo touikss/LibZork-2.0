@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "large-subquests-brief",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 50,
+    "run_name": "bc-final-6ep-50steps",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/bc-final-6ep/final",
+    "max_batch_tokens": 16384,
+    "batch_size": 8,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 111,
+    "completion_rate": 0.5495495495495496,
+    "mean_moves": 30.25225225225225,
+    "mean_moves_when_won": 14.065573770491802,
+    "invalid_action_rate": 0.5312686122692079,
+    "invalid_action_rate_when_won": 0.06643356643356643,
+    "invalid_after_invalid_rate": 0.9305794606999426
+  }
+}

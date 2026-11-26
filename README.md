@@ -25,6 +25,16 @@ Tous les scripts se lancent depuis la racine du projet. Ils lisent les jeux dans
 
 `experiments/` contient les scripts qui ont produit les modèles `p*` et `n*`, et `experiments/README.md` explique chaque expérience.
 
+## Fournis dans le dépôt
+
+- `models/bc-final-6ep/` contient l'adaptateur LoRA du modèle final (17 Mo) et ses réglages d'entraînement (`run_config.json`). Le modèle de base, Qwen2.5-0.5B-Instruct, est téléchargé depuis Hugging Face au premier chargement.
+- `metrics/` contient les métriques de toutes les évaluations, avec les réglages qui les ont produites. Le chemin d'un fichier est `<origine>/<dataset>/<run>_<split>.metrics.json` :
+  - `main/` : les premiers runs (BC sur 1 epoch, RL et DAgger qui en partent) ;
+  - `pilots/` : les runs pilotes (3 et 6 epochs, explorateur scripté, résumé d'état) ;
+  - `night/` : les runs suivants (seeds, sous-quêtes, données, modèle final, DAgger) et les baselines.
+
+Les jeux (`data/`) ne sont pas versionnés. Il faut d'abord les générer (étape 1 ci-dessous). Leurs graines sont fixées, donc on retrouve les mêmes jeux. Seule exception : avec `--timeout`, les graines abandonnées dépendent de la vitesse de la machine (celles de nos runs sont dans `failed_seeds`, dans le `summary.json` de chaque dataset), donc quelques jeux à sous-quêtes peuvent différer.
+
 ## Reproduire
 
 **1. Données.** Les graines et paramètres de chaque dataset sont dans `data/<dataset>/summary.json`.
@@ -64,7 +74,7 @@ Les réglages par défaut sont LoRA r=8 et alpha=32 sur toutes les couches liné
 **3. Évaluation**
 
 ```bash
-python src/project/evaluate.py large-linear-brief finetuned --adapter checkpoints/bc-final-6ep/final \
+python src/project/evaluate.py large-linear-brief finetuned --adapter models/bc-final-6ep \
     --run-name bc-final-6ep --split test --max-steps 35
 python src/project/evaluate.py large-linear-brief random --max-steps 35     # baseline
 ```
@@ -77,7 +87,7 @@ python src/project/rl.py large-linear-brief --run-name rl-progress-large-brief -
     --iterations 70 --progress-weight 0.5 --val-games 49
 # DAgger depuis bc-final-6ep, sur des jeux qu'il n'a jamais vus (dagger-final)
 python src/project/dagger.py large-subquests-brief-dagger large-linear-brief-dagger --run-name dagger-final \
-    --adapter checkpoints/bc-final-6ep/final --iterations 20 --eval-every 5
+    --adapter models/bc-final-6ep --iterations 20 --eval-every 5
 ```
 
 ## Résultats du modèle final
