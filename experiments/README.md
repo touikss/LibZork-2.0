@@ -1,54 +1,119 @@
 # Expériences
 
-Les scripts qui ont produit les modèles `p*` (pilotes), `n*` (nuit et jour) et leurs évaluations. Les runs `w*`, plus anciens, ont été lancés à la main : leurs commandes sont dans le README racine, et leurs réglages exacts dans `checkpoints/<run>/final/run_config.json` (ou `checkpoints/<run>/run_config.json` pour le RL et DAgger).
+Les commandes qui ont produit chaque dataset et chaque modèle. Toutes se lancent depuis la racine du projet. Les modèles sont écrits dans `checkpoints/<run>/`, et l'adaptateur entraîné est dans `checkpoints/<run>/final/`. Les métriques de chaque évaluation sont dans `metrics/`.
 
-## Lancer une voie
+## Datasets
 
-Chaque script est une « voie » : CPU (génération de données) ou GPU (entraînements et évaluations). Une voie GPU qui attend des données vérifie que la voie CPU tourne encore via son nom d'unité systemd. Il faut donc les lancer avec ces noms :
+### Petits et grands mondes : `generate_games.py`, sans limite de temps
+
+Les splits par défaut sont 500 jeux d'entraînement, 50 de validation et 100 de test.
 
 ```bash
-for lane in night-cpu night-gpu; do
-  systemd-run --user --unit=$lane systemd-inhibit --what=sleep:idle:handle-lid-switch --mode=block \
-    /bin/bash $PWD/experiments/${lane/-/_}.sh
+G=src/project/generate_games.py
+SMALL="--world-size 5 --nb-objects 10 --quest-min-length 1 --quest-max-length 10"
+LARGE="--world-size 8 --nb-objects 20 --quest-min-length 10 --quest-max-length 15"
+
+python $G custom --name small-linear-detailed $SMALL --goal detailed --first-seed 791416 --test-first-seed 900000
+python $G custom --name small-linear-brief    $SMALL --goal brief    --first-seed 483334 --test-first-seed 900000
+python $G custom --name large-linear-detailed $LARGE --goal detailed --first-seed 310298 --test-first-seed 910000
+python $G custom --name large-linear-brief    $LARGE --goal brief    --first-seed 437337 --test-first-seed 910000
+
+# test seulement, sur les mêmes mondes que le test, avec des noms inédits
+for goal in detailed brief; do
+  python $G custom --name small-linear-$goal-novel $SMALL --goal $goal --vocabulary novel --train 0 --val 0 --test 100 --first-seed 900000 --test-first-seed 900000
+  python $G custom --name large-linear-$goal-novel $LARGE --goal $goal --vocabulary novel --train 0 --val 0 --test 100 --first-seed 910000 --test-first-seed 910000
 done
-tail -f checkpoints/night/logs/status.log
 ```
 
-- Tout est écrit sous `checkpoints/night/` : les modèles dans `checkpoints/`, les résultats dans `results/` et les logs dans `logs/`. Seuls les nouveaux jeux vont dans le `data/` du projet, puisque `checkpoints/night/data` est un lien vers lui.
-- Chaque étape terminée laisse un marqueur `logs/.done-<étape>`. Relancer une voie saute les étapes déjà faites et reprend après la dernière.
-- Rien n'est écrasé : `train.py`, `evaluate.py` et `generate_games.py` s'arrêtent si leur sortie existe déjà.
+### Datasets supplémentaires : grands mondes avec `--timeout`
 
-## Ordre et contenu
+Avec les sous-quêtes combinées (`--quest-breadth 2`), TextWorld ne termine jamais certaines graines. Une graine qui dépasse 45 s est abandonnée et remplacée par la suivante.
 
-| Script | Question | Produit |
+```bash
+GT="python src/project/generate_games.py custom $LARGE --timeout 45 --workers 6"
+```
+
+| Dataset | Quête | Objectif | `--first-seed` | `--test-first-seed` | train / val / test |
+|---|---|---|---|---|---|
+| large-subquests-brief | 2 sous-quêtes | brief | 700000 | 930000 | 300 / 55 / 115 |
+| large-subquests-detailed | 2 sous-quêtes | detailed | 710000 | 930000 | 300 / 55 / 115 |
+| large-linear-brief-extra1 | linéaire | brief | 720000 | 940000 | 500 / 10 / 5 |
+| large-linear-detailed-extra1 | linéaire | detailed | 730000 | 940000 | 500 / 10 / 5 |
+| large-subquests-brief-extra1 | 2 sous-quêtes | brief | 740000 | 950000 | 450 / 10 / 5 |
+| large-subquests-detailed-extra1 | 2 sous-quêtes | detailed | 745000 | 950000 | 450 / 10 / 5 |
+| large-linear-brief-extra2 | linéaire | brief | 760000 | 960000 | 800 / 10 / 5 |
+| large-linear-detailed-extra2 | linéaire | detailed | 770000 | 960000 | 800 / 10 / 5 |
+| large-subquests-brief-dagger | 2 sous-quêtes | brief | 780000 | 970000 | 200 / 15 / 5 |
+| large-linear-brief-dagger | linéaire | brief | 790000 | 980000 | 150 / 15 / 5 |
+
+Exemple pour la première ligne :
+
+```bash
+$GT --name large-subquests-brief --goal brief --quest-breadth 2 --first-seed 700000 --test-first-seed 930000 --train 300 --val 55 --test 115
+```
+
+Les datasets `-extra1`, `-extra2` et `-dagger` ne servent qu'à l'entraînement : leurs 5 jeux de test ne sont jamais évalués. Les sous-quêtes sont évaluées sur le test de `large-subquests-*`.
+
+### Trajectoires de l'expert
+
+```bash
+python src/project/process_games.py <dataset> --workers 4
+# expert bruité (bc-large-1ep-noisy) : ajoute train_noise0.2.jsonl
+python src/project/process_games.py large-linear-detailed --splits train --noise 0.2
+python src/project/process_games.py large-linear-brief --splits train --noise 0.2
+```
+
+## Modèles
+
+### Behavior cloning : `train.py`
+
+Tous les runs utilisent `--examples game`. Les autres réglages sont les valeurs par défaut : LoRA r=8 et alpha=32 sur toutes les couches linéaires, lr 2e-4 et un lot effectif de 8.
+
+```bash
+python src/project/train.py <datasets> --run-name <run> --examples game <options>
+```
+
+| Run | Datasets | Options | Question |
+|---|---|---|---|
+| bc-small-detailed-1ep | small-linear-detailed | `--epochs 1` | Niveau 1, objectif détaillé |
+| bc-small-brief-1ep | small-linear-brief | `--epochs 1` | Niveau 1, objectif bref |
+| bc-large-1ep | large-linear-detailed large-linear-brief | `--epochs 1` | Premier modèle sur les grands mondes |
+| bc-large-1ep-noisy | large-linear-detailed large-linear-brief | `--epochs 1 --noise 0.2` | Expert bruité : apprendre à se rattraper d'une erreur |
+| bc-large-1ep-rerun | large-linear-detailed large-linear-brief | `--epochs 1` | Prévu avec `--noise 0.2 --invalid-share 1`, mais lancé sans bruit : c'est une deuxième exécution de bc-large-1ep |
+| bc-large-3ep | large-linear-detailed large-linear-brief | `--epochs 3` | Plus d'epochs |
+| bc-large-3ep-s43 | large-linear-detailed large-linear-brief | `--epochs 3 --seed 43` | Réplication de bc-large-3ep |
+| bc-large-6ep | large-linear-detailed large-linear-brief | `--epochs 6` | Plus d'epochs |
+| bc-large-6ep-s43 | large-linear-detailed large-linear-brief | `--epochs 6 --seed 43` | Réplication de bc-large-6ep |
+| bc-large-10ep | large-linear-detailed large-linear-brief | `--epochs 10` | Encore plus d'epochs |
+| bc-large+small-6ep | large-linear-detailed large-linear-brief small-linear-detailed small-linear-brief | `--epochs 6` | Contrôle du RL sur small : un BC qui a vu les mêmes jeux |
+| bc-large+sub-6ep | large-linear-detailed large-linear-brief large-subquests-detailed large-subquests-brief | `--epochs 6` | Niveau 2 : ré-entraîner avec les sous-quêtes |
+| bc-large+sub-6ep-s43 | idem bc-large+sub-6ep | `--epochs 6 --seed 43` | Réplication de bc-large+sub-6ep |
+| bc-large+sub+extra1-6ep | bc-large+sub-6ep + large-linear-detailed-extra1 large-linear-brief-extra1 | `--epochs 6` | Plus de données |
+| bc-large+sub+extra1-6ep-s43 | idem bc-large+sub+extra1-6ep | `--epochs 6 --seed 43` | Réplication de bc-large+sub+extra1-6ep |
+| **bc-final-6ep** | bc-large+sub+extra1-6ep + large-linear-detailed-extra2 large-linear-brief-extra2 large-subquests-detailed-extra1 large-subquests-brief-extra1 | `--epochs 6` | **Modèle final** : deux fois plus de données |
+
+### RL (GRPO) : `rl.py`, et DAgger : `dagger.py`
+
+| Run | Commande | Question |
 |---|---|---|
-| `night_cpu.sh` | Données de niveau 2 : sous-quêtes combinées (largeur de quête 2), mêmes mondes que large | `large-subquests-brief`, `large-subquests-detailed`, baselines aléatoires |
-| `night_gpu.sh` | Le gain des 6 epochs est-il stable ? 10 epochs ? Le modèle généralise-t-il aux sous-quêtes ? Faut-il ré-entraîner ? Le RL aide-t-il encore après un bon BC ? | bc-large-6ep-s43 (6 epochs, seed 43), bc-large+small-6ep (contrôle BC avec small), bc-large-10ep (10 epochs), bc-large+sub-6ep (large + q2), rl-progress-large-brief-from-6ep (RL depuis bc-large-6ep) |
-| `night2_cpu.sh` | Plus de données linéaires | `large-linear-brief-extra1`, `large-linear-detailed-extra1` (500 jeux chacun) |
-| `night2_gpu.sh` | bc-large+sub-6ep est-il stable selon la seed ? Plus de données aide-t-il ? | bc-large+sub-6ep-s43, bc-large+sub+extra1-6ep (6 datasets) |
-| `day_cpu.sh` | Doubler les données, avec plus de sous-quêtes | `large3-*` (800 + 800), `large-q2b-*` (450 + 450) |
-| `day_gpu.sh` | Réplication de bc-large+sub+extra1-6ep, puis le modèle final sur deux fois plus de données | bc-large+sub+extra1-6ep-s43 (bc-large+sub+extra1-6ep, seed 43), **bc-final-6ep (modèle final)** |
-| `day_n7_evals.sh`, `day_fill_evals.sh` | Évaluations lancées pendant que le GPU attendait les données | — |
-| `day_ep3.sh` | Avec environ 5 000 jeux, 3 epochs suffisent-ils ? | bc-final-6ep au checkpoint de l'epoch 3 |
-| `day_dagger_aborted.sh` | bc-final-6ep avec 50 coups au lieu de 35, puis DAgger sur les jeux d'entraînement de bc-final-6ep (arrêté : jeux mémorisés, rien à corriger) | résultat à 50 coups |
-| `day_dagger2.sh` | DAgger depuis bc-final-6ep, sur des jeux qu'il n'a jamais vus | `large-subquests-brief-dagger`, `large-linear-brief-dagger`, dagger-final |
+| rl-win-large-brief | `rl.py large-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 70` | RL avec la seule récompense de victoire. Arrêté après 39 itérations ; l'adaptateur évalué est `iteration-0030` |
+| rl-win-small-brief | `rl.py small-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 50 --max-steps 25 --val-games 50` | RL sur les petits jeux |
+| rl-progress-large-brief | `rl.py large-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 70 --progress-weight 0.5 --val-games 49` | RL avec bonus de progression |
+| rl-progress-large-brief-from-6ep | `rl.py large-linear-brief --adapter checkpoints/bc-large-6ep/final --iterations 30 --progress-weight 0.5 --val-games 49 --no-save-rollouts` | Le RL aide-t-il encore après un BC bien entraîné ? |
+| dagger-large-brief-from-rl | `dagger.py large-linear-brief --adapter checkpoints/rl-progress-large-brief/final --iterations 30` | DAgger depuis rl-progress-large-brief. Arrêté après 8 itérations (validation : de 53 % à 25 %) |
+| dagger-final | `dagger.py large-subquests-brief-dagger large-linear-brief-dagger --adapter checkpoints/bc-final-6ep/final --iterations 20 --eval-every 5` | DAgger depuis bc-final-6ep, sur des jeux qu'il n'a jamais vus |
 
-Les datasets de base (`small-*`, `large-*`, `*-novel`) viennent de `generate_games.py`. Leurs graines et paramètres sont dans `data/<dataset>/summary.json`, et les commandes dans le README racine.
+Un premier DAgger depuis bc-final-6ep a été lancé sur `large-subquests-brief large-subquests-brief-extra1 large-linear-brief`, puis arrêté au bout de 5 minutes. bc-final-6ep avait mémorisé ces jeux d'entraînement : il les gagnait à 100 %, et seuls 0,8 % des coups étaient à corriger.
 
-## Pilotes (`checkpoints/pilots/`)
+## Évaluations
 
-Leurs modèles et résultats sont dans `checkpoints/pilots/`. Ils ont été lancés depuis un dossier dont le `data/` contenait `explorer-brief` et des liens vers les datasets du projet :
+```bash
+python src/project/evaluate.py <dataset> finetuned --adapter checkpoints/<run>/final --run-name <run> --split test --max-steps <N>
+python src/project/evaluate.py <dataset> random --max-steps <N>    # ou base : le modèle sans adaptateur
+```
 
-| Run | Commande |
-|---|---|
-| bc-explorer+detailed-1ep | `train.py explorer-brief large-linear-detailed --examples game --eval-steps 20` |
-| bc-explorer-3ep | `train.py explorer-brief --examples game --epochs 3 --eval-steps 40` |
-| bc-explorer-tracker-3ep | `pilots/tracked.py train explorer-brief --examples game --epochs 3 --eval-steps 40` |
-| bc-large-3ep | `train.py large-linear-detailed large-linear-brief --examples game --epochs 3 --eval-steps 40` |
-| bc-large-3ep-s43 | idem bc-large-3ep, `--seed 43` |
-| bc-large-6ep | `train.py large-linear-detailed large-linear-brief --examples game --epochs 6 --eval-steps 80` |
-| bc-large-tracker-3ep | `pilots/tracked.py train large-linear-detailed large-linear-brief --examples game --epochs 3 --eval-steps 40` |
-
-- `pilots/explorer.py` est un agent scripté. Il ne connaît pas la carte et explore la frontière la plus proche.
-- `pilots/collect.py` garde ses parties gagnées sur large-linear-brief pour en faire le dataset `explorer-brief`.
-- `pilots/tracked.py` ajoute à chaque message un résumé d'état construit depuis le texte du jeu : pièces visitées, sorties connues, objets fermés ou verrouillés. Ce n'est pas le format de prompt fixé, seulement une expérience.
+- **Nombre de coups :** 35 pour les grands mondes, 25 pour les petits, et 20 pour small-linear-detailed-novel. Sur large-linear-brief, les modèles entraînés après bc-large-1ep sont aussi évalués sur `--split val`, pour comparer sur 148 jeux.
+- **Deux évaluations particulières de bc-final-6ep :**
+  - le checkpoint de l'epoch 3, avec `--adapter checkpoints/bc-final-6ep/checkpoint-1860 --run-name bc-final-3ep` ;
+  - les sous-quêtes en objectif bref avec 50 coups, avec `--max-steps 50 --run-name bc-final-6ep-50steps`.
+- **rl-progress-large-brief avec température 0.3**, sur large-linear-brief et small-linear-brief : `--temperature 0.3 --run-name rl-progress-large-brief-t0.3`.

@@ -23,7 +23,7 @@ Tous les scripts se lancent depuis la racine du projet. Ils lisent les jeux dans
 | `rl.py` | GRPO avec reward shaping (pénalités par coup et par action invalide, bonus de progression) |
 | `dagger.py` | DAgger : le modèle joue, l'expert étiquette les états atteints |
 
-`experiments/` contient les scripts qui ont produit les modèles `p*` et `n*`, et `experiments/README.md` explique chaque expérience.
+`experiments/README.md` donne la commande de chaque dataset et de chaque modèle, avec la question que chaque expérience teste.
 
 ## Fournis dans le dépôt
 
@@ -51,7 +51,7 @@ python src/project/generate_games.py custom --name large-linear-brief-novel --go
     --quest-min-length 10 --quest-max-length 15 --vocabulary novel --train 0 --val 0 --test 100 \
     --first-seed 910000 --test-first-seed 910000
 # niveau 2 : sous-quêtes combinées. TextWorld ne termine jamais certaines graines : --timeout les abandonne
-# (voir experiments/night_cpu.sh et day_cpu.sh pour les autres)
+# (les autres datasets sont dans experiments/README.md)
 python src/project/generate_games.py custom --name large-subquests-brief --goal brief --quest-breadth 2 --world-size 8 \
     --nb-objects 20 --quest-min-length 10 --quest-max-length 15 --timeout 45 --workers 6 \
     --first-seed 700000 --test-first-seed 930000 --train 300 --val 55 --test 115
