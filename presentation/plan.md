@@ -1,5 +1,7 @@
 # Plan des slides (15 min)
 
+Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l'oral est dans les notes de l'orateur de chaque slide.
+
 ## Message
 
 > Un petit modèle de langage apprend très bien à jouer en imitant un expert. Mais il apprend exactement ce qu'on lui
@@ -8,8 +10,8 @@
 
 ## Règles de cohérence
 
-- **Un jeu fil rouge** : `large-linear-brief-910036` (ouvrir le coffre du *cubicle* avec la clé posée dans le
-  *workshop*). Il revient aux slides 1, 2, 7, 9 et 10, toujours avec la même carte de 6 pièces, reconstruite à partir
+- **Un jeu fil rouge** : `large-linear-brief-910036` (ouvrir le coffre du *Cubicle* avec la clé posée dans le
+  *Workshop*). Il revient aux slides 1, 2, 13 et 16, toujours avec la même carte de 6 pièces, reconstruite à partir
   des coups réels :
 
   ```
@@ -28,54 +30,43 @@
   | DAgger (ciblé) | gagne en 8 coups |
 
 - **Mêmes chiffres partout** : jeux de test de large-linear-brief (99 jeux jamais vus, 35 coups au maximum), sauf
-  mention contraire. BC = `bc-all-6ep` (83 %), DAgger = `bc-all-6ep+dagger-progress-2it` (80 %), DAgger naïf = `bc-all-6ep+dagger-20it`
-  (68 %). Le README cite 85,1 % (validation + test) : on ne mélange pas les deux.
-- **Mêmes noms et couleurs que les figures** : Expert gris foncé, Random gris clair, Base model orange, BC bleu,
-  DAgger violet, RL vert. Sur les slides, les politiques gardent le nom de la légende des figures.
-- **Ordre des notions** : chaque notion est définie juste avant de servir, en une phrase (BC et LoRA en 3, décalage
-  de distribution en 7, reward shaping en 8, DAgger en 9).
-- **DAgger n'apparaît qu'à partir de la slide 9** : la figure 01 ne le montre pas.
-- Slides en français, figures en anglais (titres d'axes et légendes).
+  mention contraire. BC = `bc-all-6ep` (83 %), DAgger = `bc-all-6ep+dagger-progress-2it` (80 %), DAgger naïf =
+  `bc-all-6ep+dagger-20it` (68 %). Le README cite aussi 85,1 % (validation + test) : on ne mélange pas les deux.
+- **Graphiques natifs** : les graphiques des slides sont des graphiques PowerPoint, construits avec les mêmes données
+  que `notebooks/figures.ipynb` (`metrics/` et `viewer/`).
+- **Ordre des notions** : chaque notion est définie juste avant de servir (TextWorld et récompense en 2, BC et LoRA
+  en 4, décalage de distribution en 11, GRPO et reward shaping en 12, DAgger en 13).
+- **DAgger n'apparaît qu'à partir de la slide 11** (sauf dans la carte des expériences, slide 6).
 
-## Style
+## Style : thème « Agent Data RGB »
 
-16:9, fond blanc, police Inter (commandes du jeu en JetBrains Mono), titre court de 1 à 4 mots en haut à gauche
-(gras) : les slides sont un support, le message se dit à l'oral (notes de l'orateur), quelques étiquettes et chiffres seulement, une image principale par slide, une seule couleur d'accent par
-slide (celle de la politique dont on parle), numéro discret en bas à droite. Pas d'icône, de dégradé ni d'ombre.
+- 16:9 (13,33 × 7,5 in), fond blanc, Arial partout, typographie française (espaces insécables).
+- Surtitre en majuscules gris en haut à gauche, titre 28 pt gras, pied de page avec les trois points rouge / vert / bleu.
+- Fond « aurore » (taches floues RGB) sur la couverture, la démo et la conclusion.
+- Cartes arrondies à bordure fine et ombre douce ou halo coloré, pastilles d'icônes Lucide, encadrés de conclusion noirs.
+- **Une couleur = un rôle** : Expert noir, Aléatoire gris clair, Qwen2.5 de base cyan, BC bleu, DAgger violet, RL vert.
+  Vert pour ce qui marche, rouge pour les échecs, ambre pour les réserves (« non significatif », « partiel »).
 
 ## Slides
 
-Le texte des colonnes « Texte » est le maximum : la version publiée en garde moins (étiquettes courtes), le reste est dans les notes de l'orateur.
-
-| # | Titre | Visuel | Texte en plus du titre | Temps |
-|---|---|---|---|---|
-| 1 | Apprendre à un petit modèle de langage à jouer à des jeux textuels | Transcription du jeu fil rouge : l'objectif, la pièce de départ, puis les 3 premiers coups de BC (`go west`, `go south`, `go south`) et les réponses du jeu, en chasse fixe | sous-titre : Qwen2.5-0.5B, LoRA, TextWorld ; nom, EPITA ING3, cours de RL | 0:45 |
-| 2 | Le problème | La carte du jeu fil rouge, en gris clair, légendée « ce que le modèle ne voit jamais » | 3 lignes : pas de carte, il faut explorer · commandes en texte libre, souvent invalides · 1 seul point, à la fin. Pied : « mesure : % de jeux gagnés sur 99 jeux de test, 35 coups max » | 1:00 |
-| 3 | Imitation d'un expert | Schéma en 5 boîtes : jeux TextWorld → expert (plan de TextWorld) → parties (historique, commande) → fine-tuning LoRA → évaluation sur jeux jamais vus. Sous « fine-tuning » : un mini-exemple, prompt en gris, commande en bleu | « on n'apprend que la commande » · « LoRA : 1 % des poids entraînés » | 1:30 |
-| 4 | Résultat principal | « 0 % → 83 % » en très grand (orange → bleu), figure 01 en dessous | aucun | 1:00 |
-| 5 | Ce que montrent les données | Figure 02 (BC entraîné sur objectif détaillé / bref) à gauche, figure 04 (sous-quêtes) à droite | une légende par figure : « détaillé = suivre des instructions, bref = explorer » · « sous-quêtes : il faut en montrer » | 1:30 |
-| 6 | Epochs ou données ? | Figure 03 | aucun | 0:45 |
-| 7 | Limites | Figure 05 à gauche ; à droite, la carte du jeu fil rouge avec la boucle du Base model entre Scullery et Closet (orange) | « il n'a jamais vu ses propres erreurs : l'expert n'en fait pas » | 2:00 (démo) |
-| 8 | RL (GRPO) | À gauche, deux lignes : « victoire seule : 1 point à la fin » / « + bonus de progression : à chaque coup qui rapproche du but » ; à droite, figure 06 | pied : « RL lancé depuis des BC plus faibles (39 % et 62 %) » | 1:30 |
-| 9 | DAgger naïf | « 83 % → 68 % » ; la carte du jeu fil rouge, détour de l'expert en gris pointillé, raccourci de BC en bleu, le coup 3 entouré | « DAgger : le modèle joue, l'expert corrige chaque coup » · « ici, il aurait remplacé le raccourci `go south` par `go east` » | 1:30 |
-| 10 | DAgger ciblé | Figure 07 ; au-dessus, deux chiffres : « invalides 21 % → 5 % » et « victoires 83 % → 80 % (écart non significatif) » | « ne corriger que les coups qui n'avancent pas, et rejouer les données de BC » | 1:15 |
-| 11 | Conclusion | 3 lignes numérotées en grand, une ligne de limites en gris | 1. l'imitation fait l'essentiel · 2. le modèle apprend ce qu'on lui montre · 3. pour apprendre en jouant, il faut bien définir l'erreur. Limites : un modèle de 0,5 B, un expert pas toujours optimal, une seule seed pour la plupart des runs | 1:00 |
-| A1 | Annexe : comment les parties sont perdues | Figure 09 | aucun | — |
-| A2 | Annexe : le modèle bat parfois l'expert | Figure 10 | aucun | — |
-| A3 | Annexe : écarts BC / DAgger ciblé sur les mêmes jeux | Tableau des tests de signe (12 contre 9, p = 0,66 ; 11 contre 18, p = 0,26) | aucun | — |
-
-Total des slides 1 à 11 : 13 min 45 s, une minute de marge.
-
-## Ce que dit l'oral (fil des transitions)
-
-1. « Voici une vraie partie : le modèle lit ce texte et répond une commande. »
-2. « Ce qu'il ne voit pas, c'est cette carte. Il doit l'explorer, en texte libre, avec un seul point à la fin. »
-3. « Première idée, la plus simple : imiter un expert qui connaît la solution. »
-4. « Ça marche : le modèle de base ne gagne aucune partie, le modèle imité 83 %. »
-5. « Mais il apprend la tâche de ses données : entraîné à suivre des instructions, il n'explore pas ; sans exemples de sous-quêtes, il ne les résout pas. »
-6. « Et c'est la quantité de données qui compte, pas la durée d'entraînement. »
-7. « Deux limites : il s'appuie sur les noms qu'il connaît, et il peut tourner en rond. Démo. Il n'a jamais appris à se sortir d'une erreur, puisque l'expert n'en fait pas. D'où l'idée de le faire jouer. »
-8. « Le RL : récompenser ses propres parties. Avec la victoire seule, rien ; avec un bonus de progression, +9 points. »
-9. « DAgger : faire corriger ses parties par l'expert. Naïvement, on perd 15 points : sur notre partie, BC prend un raccourci que l'expert ne connaît pas, et DAgger l'aurait corrigé. »
-10. « En ne corrigeant que les coups qui n'avancent pas, on garde les victoires et on divise les invalides par 3 à 5. »
-11. Les trois idées.
+| # | Titre | Visuel | Temps |
+|---|---|---|---|
+| 1 | LibZork 2.0 | Une vraie partie du jeu fil rouge (objectif, réponses du jeu, commandes de BC, victoire) ; 0 % → 83 % | 0:45 |
+| 2 | Un jeu textuel, vu par le modèle | Boucle TextWorld → observation → modèle → commande ; les 3 difficultés ; la carte « que le modèle ne voit jamais » | 1:00 |
+| 3 | Des jeux de plus en plus durs | Niveau 1 (petits mondes), niveau 2 (grands mondes, sous-quêtes) ; objectif détaillé / bref ; noms inédits | 1:00 |
+| 4 | La méthode : imiter un expert | Pipeline en 5 étapes ; masque de la perte (prompt masqué, commandes apprises) ; schéma LoRA (0,9 % des poids) | 1:30 |
+| 5 | Le fine-tuning marche | 0 % → 83 % ; invalides 39 % → 21 % ; barres Expert / LibZork 2.0 / base / aléatoire | 1:00 |
+| 6 | 8 expériences, une question chacune | Carte des expériences avec leur résultat (ça marche, échec, partiel) | 0:45 |
+| 7 | Objectif détaillé ou objectif bref ? | Pourquoi + conclusion ; barres croisées entraînement / test | 1:00 |
+| 8 | Plus d'epochs ou plus de données ? | Deux courbes ; « 98 à 100 % sur ses jeux d'entraînement » | 0:45 |
+| 9 | Sous-quêtes : faut-il ré-entraîner ? | Barres linéaire / sous-quêtes, détaillé / bref | 1:00 |
+| 10 | Lit-il le jeu, ou reconnaît-il des noms ? | Noms connus / inédits, du 1-epoch au modèle final | 0:45 |
+| 11 | La limite de l'imitation | Schéma du décalage de distribution ; tentative : expert bruité (39 % → 32 %) ; deux pistes : RL, DAgger | 1:15 |
+| 12 | RL : récompenser ses propres parties | Schéma GRPO (8 parties, avantage) ; formule de la récompense ; avant / après GRPO | 1:30 |
+| 13 | DAgger naïf | Boucle DAgger ; 83 % → 68 % ; carte : détour de l'expert, raccourci de BC, coup 3 entouré | 1:15 |
+| 14 | DAgger ciblé | La règle (le coup avance ? gardé : expert) + rejeu de BC ; victoires et invalides ; écart non significatif | 1:15 |
+| 15 | Comment les parties sont perdues | Barres empilées boucle / invalides / errance ; nouvelle commande invalide après un refus : 92 / 79 / 27 % | 1:00 |
+| 16 | Un même jeu, quatre joueurs | Les coups du jeu fil rouge pour chaque politique ; commandes du viewer et de la démo | 1:00 (démo) |
+| 17 | Ce qu'on retient | 3 cartes (imitation, données, définir l'erreur) ; limites | 0:45 |
+| A1 | Annexe : aussi court que l'expert | Parties gagnées plus courtes / aussi longues / plus longues ; victoires selon la longueur de la solution | — |
+| A2 | Annexe : les principaux runs | Tableau run / question / résultat | — |
