@@ -36,6 +36,7 @@ Tous les scripts se lancent depuis la racine du projet. Ils lisent les jeux dans
   - `night/` : les runs suivants (seeds, sous-quêtes, données, modèle final, DAgger) et les baselines.
 - `notebooks/figures.ipynb` produit les figures de la présentation dans `figures/`, à partir de `metrics/` et `viewer/` (une section par question, avec la réponse calculée).
 - `viewer/` contient les parties jouées sur les jeux de test et de validation. Pour les rejouer : `uv run streamlit run src/project/viewer_app.py` (aucun GPU ni jeu à générer). Pour chaque jeu, l'expert, l'agent aléatoire, le modèle de base, BC et DAgger sont côte à côte, avec les commandes invalides en rouge et celles du plan de l'expert en vert. Un clic sur une commande affiche la réponse du jeu. On peut filtrer les jeux (gagnés par BC mais pas par le modèle de base, boucles…) et rejouer une partie tour par tour.
+- `src/project/demo_app.py` fait jouer un modèle en direct, coup par coup, sur un jeu de test (on peut aussi taper ses propres commandes) : `uv run streamlit run src/project/demo_app.py`, depuis la racine du projet. Il faut les jeux de `data/` et, pour aller vite, un GPU.
 
 Les jeux (`data/`) ne sont pas versionnés. Il faut d'abord les générer (étape 1 ci-dessous). Leurs graines sont fixées, donc on retrouve les mêmes jeux. Seule exception : avec `--timeout`, les graines abandonnées dépendent de la vitesse de la machine (celles de nos runs sont dans `failed_seeds`, dans le `summary.json` de chaque dataset), donc quelques jeux à sous-quêtes peuvent différer.
 
