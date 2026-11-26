@@ -1,0 +1,24 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# others
+CLAUDE.md
+data/
+checkpoints/
+.python-version
+notes.md
+results/
+
+# local tools and logs
+.claude/
+.agents/
+logs/
+*.log
