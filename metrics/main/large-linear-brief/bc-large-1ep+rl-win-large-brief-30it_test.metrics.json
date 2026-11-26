@@ -5,11 +5,11 @@
     "split": "test",
     "limit": null,
     "max_steps": 35,
-    "run_name": "rl-win-large-brief",
+    "run_name": "bc-large-1ep+rl-win-large-brief-30it",
     "seed": 0,
     "overwrite": false,
     "model": "Qwen/Qwen2.5-0.5B-Instruct",
-    "adapter": "checkpoints/rl-win-large-brief/iteration-0030",
+    "adapter": "checkpoints/bc-large-1ep+rl-win-large-brief-30it/iteration-0030",
     "max_batch_tokens": 16384,
     "batch_size": 8,
     "max_turns": null

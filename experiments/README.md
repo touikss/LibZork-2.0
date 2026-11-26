@@ -90,20 +90,45 @@ python src/project/train.py <datasets> --run-name <run> --examples game <options
 | bc-large+sub-6ep-s43 | idem bc-large+sub-6ep | `--epochs 6 --seed 43` | Réplication de bc-large+sub-6ep |
 | bc-large+sub+extra1-6ep | bc-large+sub-6ep + large-linear-detailed-extra1 large-linear-brief-extra1 | `--epochs 6` | Plus de données |
 | bc-large+sub+extra1-6ep-s43 | idem bc-large+sub+extra1-6ep | `--epochs 6 --seed 43` | Réplication de bc-large+sub+extra1-6ep |
-| **bc-final-6ep** | bc-large+sub+extra1-6ep + large-linear-detailed-extra2 large-linear-brief-extra2 large-subquests-detailed-extra1 large-subquests-brief-extra1 | `--epochs 6` | **Modèle final** : deux fois plus de données |
+| **bc-all-6ep** | bc-large+sub+extra1-6ep + large-linear-detailed-extra2 large-linear-brief-extra2 large-subquests-detailed-extra1 large-subquests-brief-extra1 | `--epochs 6` | **Modèle final (LibZork2.0, dans `models/LibZork2.0/`)** : deux fois plus de données |
 
 ### RL (GRPO) : `rl.py`, et DAgger : `dagger.py`
 
 | Run | Commande | Question |
 |---|---|---|
-| rl-win-large-brief | `rl.py large-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 70` | RL avec la seule récompense de victoire. Arrêté après 39 itérations ; l'adaptateur évalué est `iteration-0030` |
-| rl-win-small-brief | `rl.py small-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 50 --max-steps 25 --val-games 50` | RL sur les petits jeux |
-| rl-progress-large-brief | `rl.py large-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 70 --progress-weight 0.5 --val-games 49` | RL avec bonus de progression |
-| rl-progress-large-brief-from-6ep | `rl.py large-linear-brief --adapter checkpoints/bc-large-6ep/final --iterations 30 --progress-weight 0.5 --val-games 49 --no-save-rollouts` | Le RL aide-t-il encore après un BC bien entraîné ? |
-| dagger-large-brief-from-rl | `dagger.py large-linear-brief --adapter checkpoints/rl-progress-large-brief/final --iterations 30` | DAgger depuis rl-progress-large-brief. Arrêté après 8 itérations (validation : de 53 % à 25 %) |
-| dagger-final | `dagger.py large-subquests-brief-dagger large-linear-brief-dagger --adapter checkpoints/bc-final-6ep/final --iterations 20 --eval-every 5` | DAgger depuis bc-final-6ep, sur des jeux qu'il n'a jamais vus |
+| bc-large-1ep+rl-win-large-brief-30it | `rl.py large-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 70` | RL avec la seule récompense de victoire. Arrêté après 39 itérations ; l'adaptateur évalué est `iteration-0030` |
+| bc-large-1ep+rl-win-small-brief-50it | `rl.py small-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 50 --max-steps 25 --val-games 50` | RL sur les petits jeux |
+| bc-large-1ep+rl-progress-large-brief-70it | `rl.py large-linear-brief --adapter checkpoints/bc-large-1ep/final --iterations 70 --progress-weight 0.5 --val-games 49` | RL avec bonus de progression |
+| bc-large-6ep+rl-progress-large-brief-30it | `rl.py large-linear-brief --adapter checkpoints/bc-large-6ep/final --iterations 30 --progress-weight 0.5 --val-games 49 --no-save-rollouts` | Le RL aide-t-il encore après un BC bien entraîné ? |
+| bc-large-1ep+rl-progress-large-brief-70it+dagger-5it | `dagger.py large-linear-brief --adapter checkpoints/bc-large-1ep+rl-progress-large-brief-70it/final --iterations 30` | DAgger depuis bc-large-1ep+rl-progress-large-brief-70it. Arrêté après 8 itérations (validation : de 53 % à 25 %) |
+| bc-all-6ep+dagger-20it | `dagger.py large-subquests-brief-dagger large-linear-brief-dagger --adapter checkpoints/bc-all-6ep/final --iterations 20 --eval-every 5` | DAgger depuis bc-all-6ep, sur des jeux qu'il n'a jamais vus |
+| bc-all-6ep+dagger-progress-2it | voir ci-dessous | DAgger ciblé depuis bc-all-6ep : ne corriger que les coups qui n'avancent pas, sans oublier les données de BC. L'adaptateur évalué est `iteration-0002` |
 
-Un premier DAgger depuis bc-final-6ep a été lancé sur `large-subquests-brief large-subquests-brief-extra1 large-linear-brief`, puis arrêté au bout de 5 minutes. bc-final-6ep avait mémorisé ces jeux d'entraînement : il les gagnait à 100 %, et seuls 0,8 % des coups étaient à corriger.
+**bc-all-6ep+dagger-progress-2it.** bc-all-6ep+dagger-20it perdait 15 points sur large-linear-brief. Deux causes probables : il corrigeait des coups qui avançaient bien vers le but, mais autrement que l'expert (dont le plan n'est pas toujours le plus court), et il n'était entraîné que sur ses propres parties, au risque d'oublier ce que BC avait appris. D'où trois options de `dagger.py` :
+
+- `--progress-agrees` : un coup qui fait avancer (moins de commandes restantes dans le plan de l'expert, ou la victoire) est appris tel quel ; seuls les autres coups (invalides, boucles, détours) reçoivent la commande de l'expert ;
+- `--replay-datasets` : les trajectoires de l'expert des 10 datasets de bc-all-6ep entrent dans le buffer de rejeu ;
+- `--val-datasets` : la validation se fait sur les val de large-linear-brief et large-subquests-brief, pas sur ceux des datasets `-dagger`.
+
+```bash
+python src/project/dagger.py large-subquests-brief-dagger large-linear-brief-dagger --run-name bc-all-6ep+dagger-progress-2it \
+    --adapter models/LibZork2.0 --iterations 6 --games 64 --rollout-batch 64 --replay 64 --eval-every 2 \
+    --progress-agrees --val-datasets large-linear-brief large-subquests-brief \
+    --replay-datasets large-linear-detailed large-linear-brief large-subquests-detailed large-subquests-brief \
+                      large-linear-detailed-extra1 large-linear-brief-extra1 large-linear-detailed-extra2 \
+                      large-linear-brief-extra2 large-subquests-detailed-extra1 large-subquests-brief-extra1
+```
+
+Validation (102 jeux) : 66,7 % avant l'entraînement, puis 61,8 % à l'itération 2, 43,1 % à l'itération 4 et 53,9 % à l'itération 6. L'adaptateur évalué est celui de l'itération 2, choisi sur la validation. Sur les jeux de test :
+
+| Test | bc-all-6ep : gagnés / invalides | bc-all-6ep+dagger-20it | bc-all-6ep+dagger-progress-2it |
+|---|---|---|---|
+| large-linear-brief (99 jeux) | 82,8 % / 21,2 % | 67,7 % / 2,3 % | 79,8 % / 4,5 % |
+| large-subquests-brief (111 jeux) | 51,4 % / 45,2 % | 38,7 % / 7,4 % | 57,7 % / 13,5 % |
+
+Sur les mêmes jeux, les écarts avec bc-all-6ep ne sont pas significatifs (test de signe : 12 jeux gagnés seulement par BC contre 9, p = 0,66 ; 11 contre 18 sur les sous-quêtes, p = 0,26). bc-all-6ep+dagger-progress-2it gagne donc autant que BC, avec 4 fois moins de commandes invalides.
+
+Un premier DAgger depuis bc-all-6ep a été lancé sur `large-subquests-brief large-subquests-brief-extra1 large-linear-brief`, puis arrêté au bout de 5 minutes. bc-all-6ep avait mémorisé ces jeux d'entraînement : il les gagnait à 100 %, et seuls 0,8 % des coups étaient à corriger.
 
 ## Évaluations
 
@@ -113,7 +138,8 @@ python src/project/evaluate.py <dataset> random --max-steps <N>    # ou base : l
 ```
 
 - **Nombre de coups :** 35 pour les grands mondes, 25 pour les petits, et 20 pour small-linear-detailed-novel. Sur large-linear-brief, les modèles entraînés après bc-large-1ep sont aussi évalués sur `--split val`, pour comparer sur 148 jeux.
-- **Deux évaluations particulières de bc-final-6ep :**
-  - le checkpoint de l'epoch 3, avec `--adapter checkpoints/bc-final-6ep/checkpoint-1860 --run-name bc-final-3ep` ;
-  - les sous-quêtes en objectif bref avec 50 coups, avec `--max-steps 50 --run-name bc-final-6ep-50steps`.
-- **rl-progress-large-brief avec température 0.3**, sur large-linear-brief et small-linear-brief : `--temperature 0.3 --run-name rl-progress-large-brief-t0.3`.
+- **Deux évaluations particulières de bc-all-6ep :**
+  - le checkpoint de l'epoch 3, avec `--adapter checkpoints/bc-all-6ep/checkpoint-1860 --run-name bc-all-6ep-epoch3` ;
+  - les sous-quêtes en objectif bref avec 50 coups, avec `--max-steps 50 --run-name bc-all-6ep-50steps`.
+- **bc-all-6ep+dagger-progress-2it**, sur large-linear-brief et large-subquests-brief : `--adapter checkpoints/bc-all-6ep+dagger-progress-2it/iteration-0002 --run-name bc-all-6ep+dagger-progress-2it`.
+- **bc-large-1ep+rl-progress-large-brief-70it avec température 0.3**, sur large-linear-brief et small-linear-brief : `--temperature 0.3 --run-name bc-large-1ep+rl-progress-large-brief-70it-t0.3`.

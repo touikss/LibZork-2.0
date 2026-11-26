@@ -146,7 +146,7 @@ def parse_args():
     parser.add_argument("--resume", metavar="RUN_NAME",
                         help="resume an interrupted run after its last checkpoint, with its settings (only "
                              "--iterations can be given, to train longer). Nothing else must be passed")
-    parser.add_argument("--adapter", default="checkpoints/rl-progress-large-brief/final",
+    parser.add_argument("--adapter", default="checkpoints/bc-large-1ep+rl-progress-large-brief-70it/final",
                         help="adapter to start from")
     parser.add_argument("--model", default=None, help="base model (default: the adapter's base model)")
     parser.add_argument("--seed", type=int, default=42)
