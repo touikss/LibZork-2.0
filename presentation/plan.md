@@ -11,7 +11,7 @@ Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l'oral est dan
 ## Règles de cohérence
 
 - **Un jeu fil rouge** : `large-linear-brief-910036` (ouvrir le coffre du *Cubicle* avec la clé posée dans le
-  *Workshop*). Il revient aux slides 1, 2, 13 et 16, toujours avec la même carte de 6 pièces, reconstruite à partir
+  *Workshop*). Il revient aux slides 1, 2, 4, 14 et 17, toujours avec la même carte de 6 pièces, reconstruite à partir
   des coups réels :
 
   ```
@@ -34,9 +34,9 @@ Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l'oral est dan
   `bc-all-6ep+dagger-20it` (68 %). Le README cite aussi 85,1 % (validation + test) : on ne mélange pas les deux.
 - **Graphiques natifs** : les graphiques des slides sont des graphiques PowerPoint, construits avec les mêmes données
   que `notebooks/figures.ipynb` (`metrics/` et `viewer/`).
-- **Ordre des notions** : chaque notion est définie juste avant de servir (TextWorld et récompense en 2, BC et LoRA
-  en 4, décalage de distribution en 11, GRPO et reward shaping en 12, DAgger en 13).
-- **DAgger n'apparaît qu'à partir de la slide 11** (sauf dans la carte des expériences, slide 6).
+- **Ordre des notions** : chaque notion est définie juste avant de servir (TextWorld et récompense en 2, environnement et
+  trajectoires en 4, BC et LoRA en 5, décalage de distribution en 12, GRPO et reward shaping en 13, DAgger en 14).
+- **DAgger n'apparaît qu'à partir de la slide 12** (sauf dans la carte des expériences, slide 7, et le texte caché de la slide 4).
 
 ## Style : thème « Agent Data RGB »
 
@@ -54,19 +54,20 @@ Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l'oral est dan
 | 1 | LibZork 2.0 | Une vraie partie du jeu fil rouge (objectif, réponses du jeu, commandes de BC, victoire) ; 0 % → 83 % | 0:45 |
 | 2 | Un jeu textuel, vu par le modèle | Boucle TextWorld → observation → modèle → commande ; les 3 difficultés ; la carte « que le modèle ne voit jamais » | 1:00 |
 | 3 | Des jeux de plus en plus durs | Niveau 1 (petits mondes), niveau 2 (grands mondes, sous-quêtes) ; objectif détaillé / bref ; noms inédits | 1:00 |
-| 4 | La méthode : imiter un expert | Pipeline en 5 étapes ; masque de la perte (prompt masqué, commandes apprises) ; schéma LoRA (0,9 % des poids) | 1:30 |
-| 5 | Le fine-tuning marche | 0 % → 83 % ; invalides 39 % → 21 % ; barres Expert / LibZork 2.0 / base / aléatoire | 1:00 |
-| 6 | 8 expériences, une question chacune | Carte des expériences avec leur résultat (ça marche, échec, partiel) | 0:45 |
-| 7 | Objectif détaillé ou objectif bref ? | Pourquoi + conclusion ; barres croisées entraînement / test | 1:00 |
-| 8 | Plus d'epochs ou plus de données ? | Deux courbes ; « 98 à 100 % sur ses jeux d'entraînement » | 0:45 |
-| 9 | Sous-quêtes : faut-il ré-entraîner ? | Barres linéaire / sous-quêtes, détaillé / bref | 1:00 |
-| 10 | Lit-il le jeu, ou reconnaît-il des noms ? | Noms connus / inédits, du 1-epoch au modèle final | 0:45 |
-| 11 | La limite de l'imitation | Schéma du décalage de distribution ; tentative : expert bruité (39 % → 32 %) ; deux pistes : RL, DAgger | 1:15 |
-| 12 | RL : récompenser ses propres parties | Schéma GRPO (8 parties, avantage) ; formule de la récompense ; avant / après GRPO | 1:30 |
-| 13 | DAgger naïf | Boucle DAgger ; 83 % → 68 % ; carte : détour de l'expert, raccourci de BC, coup 3 entouré | 1:15 |
-| 14 | DAgger ciblé | La règle (le coup avance ? gardé : expert) + rejeu de BC ; victoires et invalides ; écart non significatif | 1:15 |
-| 15 | Comment les parties sont perdues | Barres empilées boucle / invalides / errance ; nouvelle commande invalide après un refus : 92 / 79 / 27 % | 1:00 |
-| 16 | Un même jeu, quatre joueurs | Les coups du jeu fil rouge pour chaque politique ; commandes du viewer et de la démo | 1:00 (démo) |
-| 17 | Ce qu'on retient | 3 cartes (imitation, données, définir l'erreur) ; limites | 0:45 |
+| 4 | Du jeu TextWorld au jeu de données | Générer → filtrer → wrapper gym → collecter ; un coup enregistré (observation, action, récompense, et ce qui est caché au modèle) ; le dataset en chiffres (4 958 parties, 54 792 commandes) | 1:15 |
+| 5 | La méthode : imiter un expert | Pipeline en 5 étapes ; masque de la perte (prompt masqué, commandes apprises) ; schéma LoRA (0,9 % des poids) | 1:30 |
+| 6 | Le fine-tuning marche | 0 % → 83 % ; invalides 39 % → 21 % ; barres Expert / LibZork 2.0 / base / aléatoire | 1:00 |
+| 7 | 8 expériences, une question chacune | Carte des expériences avec leur résultat (ça marche, échec, partiel) | 0:45 |
+| 8 | Objectif détaillé ou objectif bref ? | Pourquoi + conclusion ; barres croisées entraînement / test | 1:00 |
+| 9 | Plus d'epochs ou plus de données ? | Deux courbes ; « 98 à 100 % sur ses jeux d'entraînement » | 0:45 |
+| 10 | Sous-quêtes : faut-il ré-entraîner ? | Barres linéaire / sous-quêtes, détaillé / bref | 1:00 |
+| 11 | Lit-il le jeu, ou reconnaît-il des noms ? | Noms connus / inédits, du 1-epoch au modèle final | 0:45 |
+| 12 | La limite de l'imitation | Schéma du décalage de distribution ; tentative : expert bruité (39 % → 32 %) ; deux pistes : RL, DAgger | 1:15 |
+| 13 | RL : récompenser ses propres parties | Schéma GRPO (8 parties, avantage) ; formule de la récompense ; avant / après GRPO | 1:30 |
+| 14 | DAgger naïf | Boucle DAgger ; 83 % → 68 % ; carte : détour de l'expert, raccourci de BC, coup 3 entouré | 1:15 |
+| 15 | DAgger ciblé | La règle (le coup avance ? gardé : expert) + rejeu de BC ; victoires et invalides ; écart non significatif | 1:15 |
+| 16 | Comment les parties sont perdues | Barres empilées boucle / invalides / errance ; nouvelle commande invalide après un refus : 92 / 79 / 27 % | 1:00 |
+| 17 | Un même jeu, quatre joueurs | Les coups du jeu fil rouge pour chaque politique ; commandes du viewer et de la démo | 1:00 (démo) |
+| 18 | Ce qu'on retient | 3 cartes (imitation, données, définir l'erreur) ; limites | 0:45 |
 | A1 | Annexe : aussi court que l'expert | Parties gagnées plus courtes / aussi longues / plus longues ; victoires selon la longueur de la solution | — |
 | A2 | Annexe : les principaux runs | Tableau run / question / résultat | — |
