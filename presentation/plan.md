@@ -1,6 +1,6 @@
 # Plan des slides (15 min)
 
-Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l'oral est dans les notes de l'orateur de chaque slide.
+Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l’oral, mot pour mot, est dans les notes de l’orateur de chaque slide.
 
 ## Message
 
@@ -43,7 +43,7 @@ Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l'oral est dan
 - 16:9 (13,33 × 7,5 in), fond blanc, Arial partout, typographie française (espaces insécables).
 - Surtitre en majuscules gris en haut à gauche, titre 28 pt gras, pied de page avec les trois points rouge / vert / bleu.
 - Fond « aurore » (taches floues RGB) sur la couverture, la démo et la conclusion.
-- Cartes arrondies à bordure fine et ombre douce ou halo coloré, pastilles d'icônes Lucide, encadrés de conclusion noirs.
+- Cartes arrondies à bordure fine et ombre douce ou halo coloré, pastilles d’icônes Lucide de couleur, encadrés de conclusion teintés (vert = ça marche, rouge = limite, bleu = constat). Chaque slide porte des touches rouge, vert, bleu ; peu de texte, un visuel par slide.
 - **Une couleur = un rôle** : Expert noir, Aléatoire gris clair, Qwen2.5 de base cyan, BC bleu, DAgger violet, RL vert.
   Vert pour ce qui marche, rouge pour les échecs, ambre pour les réserves (« non significatif », « partiel »).
 
