@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "large-linear-detailed",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 35,
+    "run_name": "bc-all-6ep+dagger-progress-2it",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/bc-all-6ep+dagger-progress-2it/iteration-0002",
+    "max_batch_tokens": 16384,
+    "batch_size": 64,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 99,
+    "completion_rate": 1.0,
+    "mean_moves": 10.616161616161616,
+    "mean_moves_when_won": 10.616161616161616,
+    "invalid_action_rate": 0.003805899143672693,
+    "invalid_action_rate_when_won": 0.003805899143672693,
+    "invalid_after_invalid_rate": 0.75
+  }
+}

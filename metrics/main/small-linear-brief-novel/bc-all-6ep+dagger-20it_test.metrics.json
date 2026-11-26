@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "small-linear-brief-novel",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 25,
+    "run_name": "bc-all-6ep+dagger-20it",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/night/checkpoints/bc-all-6ep+dagger-20it/final",
+    "max_batch_tokens": 16384,
+    "batch_size": 64,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 99,
+    "completion_rate": 0.8383838383838383,
+    "mean_moves": 8.212121212121213,
+    "mean_moves_when_won": 4.975903614457831,
+    "invalid_action_rate": 0.038130381303813035,
+    "invalid_action_rate_when_won": 0.029055690072639227,
+    "invalid_after_invalid_rate": 0.03225806451612903
+  }
+}

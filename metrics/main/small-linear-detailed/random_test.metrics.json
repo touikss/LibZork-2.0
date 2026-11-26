@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "small-linear-detailed",
+    "policy": "random",
+    "split": "test",
+    "limit": null,
+    "max_steps": 25,
+    "run_name": null,
+    "seed": 0,
+    "overwrite": false,
+    "model": null,
+    "adapter": null,
+    "max_batch_tokens": 16384,
+    "batch_size": 64,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 99,
+    "completion_rate": 0.24242424242424243,
+    "mean_moves": 22.19191919191919,
+    "mean_moves_when_won": 13.416666666666666,
+    "invalid_action_rate": 0.0,
+    "invalid_action_rate_when_won": 0.0,
+    "invalid_after_invalid_rate": null
+  }
+}

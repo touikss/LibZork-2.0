@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "large-subquests-brief",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 35,
+    "run_name": "bc-large-3ep",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/pilots/bc-large-3ep/final",
+    "max_batch_tokens": 16384,
+    "batch_size": 64,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 111,
+    "completion_rate": 0.12612612612612611,
+    "mean_moves": 32.65765765765766,
+    "mean_moves_when_won": 16.428571428571427,
+    "invalid_action_rate": 0.6571034482758621,
+    "invalid_action_rate_when_won": 0.23043478260869565,
+    "invalid_after_invalid_rate": 0.9033521985198084
+  }
+}

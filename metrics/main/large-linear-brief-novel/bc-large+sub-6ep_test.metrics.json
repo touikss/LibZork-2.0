@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "dataset": "large-linear-brief-novel",
+    "policy": "finetuned",
+    "split": "test",
+    "limit": null,
+    "max_steps": 35,
+    "run_name": "bc-large+sub-6ep",
+    "seed": 0,
+    "overwrite": false,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "adapter": "checkpoints/night/checkpoints/bc-large+sub-6ep/final",
+    "max_batch_tokens": 16384,
+    "batch_size": 64,
+    "max_turns": null,
+    "temperature": 0.0
+  },
+  "metrics": {
+    "games": 99,
+    "completion_rate": 0.5959595959595959,
+    "mean_moves": 20.86868686868687,
+    "mean_moves_when_won": 11.288135593220339,
+    "invalid_action_rate": 0.372216844143272,
+    "invalid_action_rate_when_won": 0.04954954954954955,
+    "invalid_after_invalid_rate": 0.8295302013422818
+  }
+}
