@@ -16,7 +16,7 @@ tail -f checkpoints/night/logs/status.log
 
 - Tout est écrit sous `checkpoints/night/` : les modèles dans `checkpoints/`, les résultats dans `results/` et les logs dans `logs/`. Seuls les nouveaux jeux vont dans le `data/` du projet, puisque `checkpoints/night/data` est un lien vers lui.
 - Chaque étape terminée laisse un marqueur `logs/.done-<étape>`. Relancer une voie saute les étapes déjà faites et reprend après la dernière.
-- Rien n'est écrasé : `train.py`, `evaluate.py` et `generate_breadth.py` s'arrêtent si leur sortie existe déjà.
+- Rien n'est écrasé : `train.py`, `evaluate.py` et `generate_games.py` s'arrêtent si leur sortie existe déjà.
 
 ## Ordre et contenu
 

@@ -15,8 +15,7 @@ Tous les scripts se lancent depuis la racine du projet. Ils lisent les jeux dans
 | Fichier | Rôle |
 |---|---|
 | `core.py` | Boucle de jeu, format des prompts (fixé, identique en collecte, entraînement et évaluation), correctifs de TextWorld |
-| `generate_games.py` | Génère les jeux train / val / test d'un dataset, avec des graines disjointes et un résumé dans `data/<dataset>/summary.json` |
-| `generate_breadth.py` | Idem pour les grands mondes, en abandonnant les graines trop lentes (nécessaire avec les sous-quêtes combinées) |
+| `generate_games.py` | Génère les jeux train / val / test d'un dataset, avec des graines disjointes et un résumé dans `data/<dataset>/summary.json`. Avec `--timeout`, une graine trop lente est abandonnée et remplacée (nécessaire avec les sous-quêtes combinées) |
 | `process_games.py` | Fait jouer l'expert (la politique gagnante la plus courte de TextWorld) et sauve les trajectoires. Les jeux impossibles à gagner sont écartés |
 | `train.py` | Behavior cloning : LoRA, cross-entropy sur les seules actions, prompt masqué |
 | `evaluate.py` | Joue les jeux d'un split et calcule le taux de complétion, le nombre moyen de coups et le taux d'actions invalides |
@@ -41,9 +40,11 @@ python src/project/generate_games.py custom --name large-linear-brief --goal bri
 python src/project/generate_games.py custom --name large-linear-brief-novel --goal brief --world-size 8 --nb-objects 20 \
     --quest-min-length 10 --quest-max-length 15 --vocabulary novel --train 0 --val 0 --test 100 \
     --first-seed 910000 --test-first-seed 910000
-# niveau 2 : sous-quêtes combinées (voir experiments/night_cpu.sh et day_cpu.sh pour les autres)
-python src/project/generate_breadth.py large-subquests-brief --goal brief --breadth 2 \
-    --first-seed 700000 --test-first-seed 930000 --val 55 --test 115
+# niveau 2 : sous-quêtes combinées. TextWorld ne termine jamais certaines graines : --timeout les abandonne
+# (voir experiments/night_cpu.sh et day_cpu.sh pour les autres)
+python src/project/generate_games.py custom --name large-subquests-brief --goal brief --quest-breadth 2 --world-size 8 \
+    --nb-objects 20 --quest-min-length 10 --quest-max-length 15 --timeout 45 --workers 6 \
+    --first-seed 700000 --test-first-seed 930000 --train 300 --val 55 --test 115
 
 python src/project/process_games.py large-linear-brief     # trajectoires de l'expert
 ```

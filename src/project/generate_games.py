@@ -1,6 +1,11 @@
 import argparse
 import json
+import os
 import random
+import signal
+import subprocess
+import sys
+import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
@@ -16,6 +21,7 @@ DATA_FOLDER = Path("data")
 SPLITS = ["train", "val", "test"]
 VOCABULARIES = {"house": None, "novel": Path(__file__).parent / "novel_vocabulary.twg"}
 MAX_FIRST_SEED = 1_000_000
+SEEDS_PER_GAME = 4
 
 
 def make_options(seed, path, overwrite=False):
@@ -76,12 +82,17 @@ def generate_custom_game(seed, path, overwrite, world_size, nb_objects, quest_mi
     return compile_game(game, options)
 
 
-def generate_split(split, seeds, args):
-    """Generate one game per seed in data/<name>/<split>/, named <name>-<seed>."""
-    folder = DATA_FOLDER / args.name / split
-    paths = {seed: folder / f"{args.name}-{seed}" for seed in seeds}
+def generate_game(seed, path, split, args):
+    """One game of the dataset described by `args` (simple or custom mode)."""
+    if args.mode == "simple":
+        return generate_simple_game(seed, path, args.overwrite, split == "test", args.goal, args.rewards)
+    return generate_custom_game(seed, path, args.overwrite, args.world_size, args.nb_objects, args.quest_min_length,
+                                args.quest_max_length, args.quest_breadth, args.goal, args.vocabulary)
 
-    expected = {path.name for path in paths.values()}
+
+def check_folder(folder, candidates, args):
+    """Games left over from a previous run with other sizes would silently end up in the wrong split."""
+    expected = {f"{args.name}-{seed}" for seed in candidates}
     unexpected = [f.name for f in folder.glob("*.z8") if f.stem not in expected]
     if unexpected:
         raise SystemExit(
@@ -89,18 +100,16 @@ def generate_split(split, seeds, args):
             f"(e.g. {unexpected[0]}). Delete the folder or use another --name."
         )
 
-    failed = []
-    with ProcessPoolExecutor() as pool:
-        futures = {}
-        for seed, path in paths.items():
-            if args.mode == "simple":
-                future = pool.submit(generate_simple_game, seed, path, args.overwrite, split == "test", args.goal, args.rewards)
-            else:
-                future = pool.submit(generate_custom_game, seed, path, args.overwrite, args.world_size, args.nb_objects,
-                                     args.quest_min_length, args.quest_max_length, args.quest_breadth, args.goal,
-                                     args.vocabulary)
-            futures[future] = seed
 
+def generate_split(split, seeds, args):
+    """Generate one game per seed in data/<name>/<split>/, named <name>-<seed>. Returns the seeds that failed."""
+    folder = DATA_FOLDER / args.name / split
+    check_folder(folder, seeds, args)
+
+    failed = []
+    with ProcessPoolExecutor(args.workers) as pool:
+        futures = {pool.submit(generate_game, seed, folder / f"{args.name}-{seed}", split, args): seed
+                   for seed in seeds}
         for done, future in enumerate(as_completed(futures), 1):
             seed = futures[future]
             try:
@@ -111,6 +120,66 @@ def generate_split(split, seeds, args):
 
     if failed:
         print(f"[{split}] {len(failed)} games could not be generated, seeds: {sorted(failed)}", flush=True)
+    return sorted(failed)
+
+
+def start_game_process(seed, path, split, args):
+    """Generates one game in a child process (this script with --one), in a new process group."""
+    job = json.dumps({"seed": seed, "path": str(path), "split": split, "args": vars(args)})
+    return subprocess.Popen([sys.executable, __file__, "--one", job], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def kill(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+
+
+def remove_partial(folder, name, seed):
+    for file in folder.glob(f"{name}-{seed}.*"):
+        file.unlink()
+
+
+def generate_split_with_timeout(split, candidates, count, args):
+    """Try the candidate seeds, `args.workers` at a time, until `count` games exist. Returns the skipped seeds."""
+    folder = DATA_FOLDER / args.name / split
+    check_folder(folder, candidates, args)
+    seeds = iter(candidates)
+    running, done, failed = {}, 0, []
+    exhausted, begin = False, time.time()
+    while done < count and (running or not exhausted):
+        while not exhausted and len(running) < args.workers:
+            seed = next(seeds, None)
+            if seed is None:
+                exhausted = True
+                break
+            running[seed] = (start_game_process(seed, folder / f"{args.name}-{seed}", split, args), time.time())
+        for seed, (process, started) in list(running.items()):
+            if done >= count:
+                break
+            code = process.poll()
+            if code is None and time.time() - started < args.timeout:
+                continue
+            if code is None:
+                kill(process)
+            del running[seed]
+            if code == 0 and (folder / f"{args.name}-{seed}.z8").exists():
+                done += 1
+                print(f"[{split}] {done}/{count} seed={seed} ({time.time() - begin:.0f}s)", flush=True)
+            else:
+                failed.append(seed)
+                remove_partial(folder, args.name, seed)
+                print(f"[{split}] seed={seed} {'timed out' if code is None else 'FAILED'}, skipped", flush=True)
+        time.sleep(0.2)
+    for seed, (process, _) in running.items():
+        kill(process)
+        remove_partial(folder, args.name, seed)
+    if done < count:
+        raise SystemExit(f"[{split}] only {done}/{count} games within {len(candidates)} candidate seeds")
+    print(f"[{split}] {done} games, {len(failed)} seeds skipped, {time.time() - begin:.0f}s", flush=True)
     return sorted(failed)
 
 
@@ -258,6 +327,13 @@ def parse_args():
                         help="seed of the first test game, independently of the train and val seeds. Give the same "
                              "value to several datasets to test them on the same worlds (default: the test follows "
                              "the val)")
+    common.add_argument("--workers", type=int, default=None,
+                        help="games generated at the same time (default: number of cores)")
+    common.add_argument("--timeout", type=float, default=None,
+                        help="seconds after which the generation of a seed is abandoned, the next seeds replacing it "
+                             f"({SEEDS_PER_GAME} candidate seeds are reserved per game). Needed with --quest-breadth "
+                             "2, on which some seeds never end. The skipped seeds depend on the speed of the machine: "
+                             "they are listed in summary.json. Default: no limit, one seed per game")
 
     parser = argparse.ArgumentParser(description="Generate the train / val / test games of a dataset.")
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -295,10 +371,22 @@ def parse_args():
             args.quest_max_length = args.quest_length
         if args.quest_min_length > args.quest_max_length:
             parser.error("--quest-min-length must not be greater than --quest-max-length")
+    if args.mode != "summary":
+        if args.timeout is not None and args.timeout <= 0:
+            parser.error("--timeout must be > 0")
+        if args.timeout is not None and args.overwrite:
+            parser.error("--timeout cannot be combined with --overwrite: delete data/<name>/ first")
+        if args.workers is None:
+            args.workers = os.cpu_count()
     return args
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--one":
+        job = json.loads(sys.argv[2])
+        generate_game(job["seed"], job["path"], job["split"], argparse.Namespace(**job["args"]))
+        raise SystemExit
+
     args = parse_args()
 
     if args.mode == "summary":
@@ -316,8 +404,11 @@ if __name__ == "__main__":
         if args.test_first_seed is None:
             args.test_first_seed = recorded[1]
 
+    per_game = SEEDS_PER_GAME if args.timeout is not None else 1
+    counts = {"train": args.train, "val": args.val, "test": args.test}
+
     if args.test_first_seed is not None:
-        test_last = args.test_first_seed + args.test - 1
+        test_last = args.test_first_seed + per_game * args.test - 1
         clashes = [f"{dataset}/{split} ({low}-{high})" for low, high, dataset, split in used_seed_ranges(exclude=args.name)
                    if split != "test" and args.test > 0 and overlaps(args.test_first_seed, test_last, low, high)]
         if clashes:
@@ -326,24 +417,37 @@ if __name__ == "__main__":
 
     if args.first_seed is None:
         if args.test_first_seed is None:
-            args.first_seed = draw_first_seed(args.train + args.val + args.test)
+            args.first_seed = draw_first_seed(per_game * (args.train + args.val + args.test))
         elif args.train + args.val > 0:
-            test_range = (args.test_first_seed, args.test_first_seed + args.test - 1)
-            args.first_seed = draw_first_seed(args.train + args.val, also_avoid=[test_range])
+            test_range = (args.test_first_seed, args.test_first_seed + per_game * args.test - 1)
+            args.first_seed = draw_first_seed(per_game * (args.train + args.val), also_avoid=[test_range])
         else:
             args.first_seed = args.test_first_seed
 
-    val_start = args.first_seed + args.train
-    test_start = args.test_first_seed if args.test_first_seed is not None else val_start + args.val
+    val_start = args.first_seed + per_game * args.train
+    test_start = args.test_first_seed if args.test_first_seed is not None else val_start + per_game * args.val
     seeds = {
         "train": range(args.first_seed, val_start),
-        "val": range(val_start, val_start + args.val),
-        "test": range(test_start, test_start + args.test),
+        "val": range(val_start, val_start + per_game * args.val),
+        "test": range(test_start, test_start + per_game * args.test),
     }
+
+    for split in ("train", "val"):
+        for low, high, dataset, other_split in used_seed_ranges(exclude=args.name):
+            if seeds[split] and overlaps(seeds[split].start, seeds[split].stop - 1, low, high):
+                raise SystemExit(f"{split} seeds {seeds[split].start}-{seeds[split].stop - 1} overlap "
+                                 f"{dataset}/{other_split} ({low}-{high}): choose another --first-seed.")
+        if seeds[split] and seeds["test"] and overlaps(seeds[split].start, seeds[split].stop - 1,
+                                                       seeds["test"].start, seeds["test"].stop - 1):
+            raise SystemExit(f"the test seeds overlap the {split} seeds of this dataset")
+
     for split in SPLITS:
         if seeds[split]:
             print(f"{split}: seeds {seeds[split].start} to {seeds[split].stop - 1}", flush=True)
-    failed = {split: generate_split(split, seeds[split], args) for split in SPLITS}
+    if args.timeout is None:
+        failed = {split: generate_split(split, seeds[split], args) for split in SPLITS}
+    else:
+        failed = {split: generate_split_with_timeout(split, seeds[split], counts[split], args) for split in SPLITS}
 
     write_summary(args.name, generation={
         "date": datetime.now().isoformat(timespec="seconds"),
