@@ -11,7 +11,7 @@ Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l’oral, mot 
 ## Règles de cohérence
 
 - **Un jeu fil rouge** : `large-linear-brief-910036` (ouvrir le coffre du *Cubicle* avec la clé posée dans le
-  *Workshop*). Il revient aux slides 1, 2, 3, 8, 10 et 12, toujours avec la même carte de 6 pièces, reconstruite à partir
+  *Workshop*). Il revient aux slides 1, 2, 7 et 9, toujours avec la même carte de 6 pièces, reconstruite à partir
   des coups réels :
 
   ```
@@ -34,9 +34,9 @@ Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l’oral, mot 
   `bc-all-6ep+dagger-20it` (68 %). Le README cite aussi 85,1 % (validation + test) : on ne mélange pas les deux.
 - **Graphiques natifs** : les graphiques des slides sont des graphiques PowerPoint, construits avec les mêmes données
   que `notebooks/figures.ipynb` (`metrics/` et `viewer/`).
-- **Ordre des notions** : chaque notion est définie juste avant de servir (TextWorld et récompense en 2, données et expert
-  en 3, BC et LoRA en 4, décalage de distribution en 8, GRPO et reward shaping en 9, DAgger en 10).
-- **DAgger n'apparaît qu'à partir de la slide 10.**
+- **Ordre des notions** : chaque notion est définie juste avant de servir (TextWorld et récompense en 2, expert, BC et LoRA en 3,
+  RL en 8, DAgger en 9).
+- **DAgger n'apparaît qu'à partir de la slide 9.**
 
 ## Style : thème « Agent Data RGB »
 
@@ -49,21 +49,21 @@ Les slides : `LibZork2.0.pptx` (et `LibZork2.0.pdf`). Le texte de l’oral, mot 
 
 ## Slides
 
-| # | Titre | Visuel | Temps |
-|---|---|---|---|
-| 1 | LibZork 2.0 | Une vraie partie du jeu fil rouge | 0:45 |
-| 2 | Le problème | Boucle TextWorld → observation → modèle → commande, 1 point à la fin ; la carte que le modèle ne voit jamais | 1:00 |
-| 3 | Construire les données | TextWorld → expert → 4 958 parties ; un coup enregistré : observation, action, récompense | 1:15 |
-| 4 | Imiter l'expert | Texte du jeu (lu) et commandes (apprises) ; LoRA 0,9 % | 1:30 |
-| 5 | Ça marche | 0 % → 83 % ; barres Expert / LibZork 2.0 / base / aléatoire | 1:00 |
-| 6 | Ce que montrent les données | Matrice appris / testé (détaillé, bref) ; sous-quêtes 16 → 45 → 51 % | 1:30 |
-| 7 | Epochs ou données ? | Deux courbes | 0:45 |
-| 8 | Limites | Noms jamais vus 83 → 60 % ; la boucle du modèle de base sur la carte | 1:30 |
-| 9 | RL (GRPO) | Schéma GRPO (8 parties, moyenne) ; avant / après RL | 1:30 |
-| 10 | DAgger naïf | 83 % → 68 % ; carte : détour de l'expert, raccourci de BC, coup 3 entouré | 1:15 |
-| 11 | DAgger ciblé | Invalides 21 % → 5 % ; victoires 83 % → 80 % (non significatif) | 1:15 |
-| 12 | Un même jeu, quatre joueurs | Les coups du jeu fil rouge pour chaque politique ; démo | 1:30 |
-| 13 | Ce qu'on retient | 3 idées ; limites | 0:45 |
-| A1 | Comment les parties sont perdues | Boucle / invalides / errance | — |
-| A2 | Le modèle bat parfois l'expert | Plus court / aussi long / plus long | — |
-| A3 | BC et DAgger ciblé, sur les mêmes jeux | Tests de signe | — |
+Slides 1 à 5 : Tom. Slides 6 à la fin : Théodore (contenu de ses slides, seul le style a été repris).
+
+| # | Titre | Visuel |
+|---|---|---|
+| 1 | LibZork 2.0 | Une vraie partie du jeu fil rouge ; noms, EPITA SCIA 2027 |
+| 2 | Le problème | Boucle TextWorld → observation → modèle → commande, 1 point à la fin ; la carte que le modèle ne voit jamais |
+| 3 | Imiter l'expert | Texte du jeu (lu) et commandes (apprises) ; LoRA 0,9 % |
+| 4 | Ça marche | 0 % → 83 % ; barres Expert / LibZork 2.0 / base / aléatoire |
+| 5 | Ce que montrent les données | Matrice appris / testé (détaillé, bref) ; sous-quêtes 16 → 45 → 51 % |
+| 6 | Epochs ou données ? | Deux courbes |
+| 7 | Limites | Noms connus / inédits ; la boucle du modèle de base sur la carte (x 34) |
+| 8 | RL (GRPO) | BC (start) / After GRPO, 4 configurations |
+| 9 | DAgger naïf | Boucle joue → annote → ré-entraîne ; 83 % → 68 % ; carte |
+| 10 | DAgger ciblé | Boucle : le coup avance ? gardé / corrigé |
+| 11 | DAgger ciblé | 21 % → 5 % invalides, 83 % → 80 % gagnées ; graphiques |
+| 12 | Conclusion | 4 lignes |
+| 13 | Merci | |
+| 14-18 | Annexes | Résultats complets, coups et invalides, ablations du BC, RL et DAgger (à remplir), hyperparamètres (à remplir) |
